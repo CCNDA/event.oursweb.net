@@ -1,7 +1,7 @@
 import Resource from 'koa-resource-router'
 import validate from 'parameter'
 import hashids from 'src/shared/utils/hashids-plus'
-import RestAuth from 'src/server/passport/auth/rest-auth'
+import RestAuth from 'src/server/passport/auth/rest-auth-admin' // 後台一律要管理者的 token（2026-12-03）
 import db from 'src/server/db'
 import queryType from 'query-types'
 import nunjucks from 'nunjucks'
