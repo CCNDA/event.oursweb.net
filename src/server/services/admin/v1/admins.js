@@ -104,8 +104,12 @@ export default new Resource('admins', {
         }
         yield transaction.commit()
       } catch (err) {
-        yield transaction.rollback()
-        console.error(`[admin-audit] ${new Date().toISOString()} ${toBlock ? '停用' : '恢復'}失敗、已全部復原:`, err && err.message)
+        console.error(`[admin-audit-error] ${new Date().toISOString()} ${toBlock ? '停用' : '恢復'}失敗、復原交易:`, err && err.message)
+        try {
+          yield transaction.rollback()
+        } catch (rollbackErr) {
+          console.error(`[admin-audit-error] ${new Date().toISOString()} 復原交易也失敗:`, rollbackErr && rollbackErr.message)
+        }
         reject(this, 500, '停用／恢復失敗，已全部復原，請重試')
         return
       }

@@ -191,6 +191,16 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield bcrypt.compare('newpass456', stored)).to.equal(true)
   })
 
+  it('PUT 同時帶 passwd 與 password：存的是 password 的雜湊', function *() {
+    const res = yield call(supertest(server).put('/api/admin/v1/admins/' + hashids.encode(b.id))
+      .set('Authorization', tokenOf(a))
+      .send({ passwd: 'plain-text-injected', password: 'newpass789' }))
+    expect(res.status).to.equal(201)
+    const stored = yield* passwdOf('b@example.com')
+    expect(stored).to.not.equal('plain-text-injected')
+    expect(yield bcrypt.compare('newpass789', stored)).to.equal(true)
+  })
+
   it('批次停用中途失敗：全部復原、回 500', function *() {
     const c = yield makeAdmin('c@example.com')
     const d = yield makeAdmin('d@example.com')
