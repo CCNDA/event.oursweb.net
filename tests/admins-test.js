@@ -7,6 +7,7 @@ import bodyParser from 'koa-bodyparser'
 import supertest from 'supertest'
 import bcrypt from 'co-bcryptjs'
 import models from 'src/server/db/models'
+import db from 'src/server/db'
 import jwtAuth from 'src/server/passport/local-jwt'
 import adminServices from 'src/server/services/admin'
 import jwtHelper from 'src/server/jwt-helper'
@@ -35,6 +36,11 @@ function call (req) {
   return new Promise((resolve, reject) => {
     req.end((err, res) => (res ? resolve(res) : reject(err)))
   })
+}
+
+function *passwdOf (email) {
+  const row = yield models.admins.findOne({ where: { email }, raw: true })
+  return row.passwd
 }
 
 function *statusOf (email) {
@@ -118,6 +124,7 @@ describe('admin: 指定／取消管理者', function () {
       .set('Authorization', tokenOf(a))
       .send({ blocked: [ hashids.encode(a.id), hashids.encode(b.id) ], type: 'blocked' }))
     expect(res.status).to.equal(403)
+    expect(res.body.errors[0].message).to.equal('不能停用或刪除自己')
     // 整批都不動
     expect(yield statusOf('a@example.com')).to.equal(0)
     expect(yield statusOf('b@example.com')).to.equal(0)
@@ -128,6 +135,7 @@ describe('admin: 指定／取消管理者', function () {
       .set('Authorization', tokenOf(a))
       .send({ status: 1 }))
     expect(res.status).to.equal(403)
+    expect(res.body.errors[0].message).to.equal('不能停用或刪除自己')
     expect(yield statusOf('a@example.com')).to.equal(0)
   })
 
@@ -135,19 +143,78 @@ describe('admin: 指定／取消管理者', function () {
     const res = yield call(supertest(server).del('/api/admin/v1/admins/' + hashids.encode(a.id))
       .set('Authorization', tokenOf(a)))
     expect(res.status).to.equal(403)
+    expect(res.body.errors[0].message).to.equal('不能停用或刪除自己')
     expect(yield statusOf('a@example.com')).to.equal(0)
   })
 
-  it('最後一位管理者不能被停用或刪除', function *() {
+  // 經過 API 走不到「最後一位」那條分支：後台 API 要求操作者本人是啟用中的管理者（rest-auth-admin），
+  // 所以啟用人數至少有操作者自己；要讓人數歸 0，目標就一定包含操作者自己，而「不能停用或刪除自己」先擋。
+  // 這條只確認最後一位想停用／刪除自己時被擋、而且擋的原因是「自己」；「最後一位」規則本身在下面的單元測試。
+  it('最後一位管理者想停用／刪除自己：被擋（原因是「不能停用或刪除自己」）', function *() {
     yield models.admins.destroy({ where: { id: b.id }, force: true })
     let res = yield call(supertest(server).post('/api/admin/v1/admins')
       .set('Authorization', tokenOf(a))
       .send({ blocked: [ hashids.encode(a.id) ], type: 'blocked' }))
     expect(res.status).to.equal(403)
+    expect(res.body.errors[0].message).to.equal('不能停用或刪除自己')
     res = yield call(supertest(server).del('/api/admin/v1/admins/' + hashids.encode(a.id))
       .set('Authorization', tokenOf(a)))
     expect(res.status).to.equal(403)
+    expect(res.body.errors[0].message).to.equal('不能停用或刪除自己')
     expect(yield statusOf('a@example.com')).to.equal(0)
+  })
+
+  it('admin-guard 單元：目標包含所有啟用中的管理者（操作者不在目標裡）→「至少要留一位」', function *() {
+    const rows = yield models.admins.findAll({ raw: true })
+    expect(rows.length).to.equal(2)
+    expect(yield* checkRemoval({ id: 999 }, rows)).to.equal('至少要留一位能登入的管理者')
+    // 留一位就可以
+    expect(yield* checkRemoval({ id: 999 }, [ rows[0] ])).to.equal(null)
+  })
+
+  it('PUT 直接帶 passwd 不會寫進資料庫', function *() {
+    const before = yield* passwdOf('b@example.com')
+    const res = yield call(supertest(server).put('/api/admin/v1/admins/' + hashids.encode(b.id))
+      .set('Authorization', tokenOf(a))
+      .send({ passwd: 'plain-text-injected' }))
+    expect(res.status).to.not.equal(500)
+    expect(yield* passwdOf('b@example.com')).to.equal(before)
+  })
+
+  it('PUT 帶 password 會雜湊後存（改密碼照常可用）', function *() {
+    const res = yield call(supertest(server).put('/api/admin/v1/admins/' + hashids.encode(b.id))
+      .set('Authorization', tokenOf(a))
+      .send({ password: 'newpass456' }))
+    expect(res.status).to.equal(201)
+    const stored = yield* passwdOf('b@example.com')
+    expect(stored).to.not.equal('newpass456')
+    expect(yield bcrypt.compare('newpass456', stored)).to.equal(true)
+  })
+
+  it('批次停用中途失敗：全部復原、回 500', function *() {
+    const c = yield makeAdmin('c@example.com')
+    const d = yield makeAdmin('d@example.com')
+    const orig = db.admins.update
+    let calls = 0
+    db.admins.update = function *(...args) {
+      calls += 1
+      if (calls === 2) throw new Error('simulated failure')
+      return yield orig(...args)
+    }
+    let res
+    try {
+      res = yield call(supertest(server).post('/api/admin/v1/admins')
+        .set('Authorization', tokenOf(a))
+        .send({ blocked: [ hashids.encode(b.id), hashids.encode(c.id), hashids.encode(d.id) ], type: 'blocked' }))
+    } finally {
+      db.admins.update = orig
+    }
+    expect(calls).to.equal(2)
+    expect(res.status).to.equal(500)
+    expect(res.body.errors[0].message).to.match(/已全部復原/)
+    expect(yield statusOf('b@example.com')).to.equal(0)
+    expect(yield statusOf('c@example.com')).to.equal(0)
+    expect(yield statusOf('d@example.com')).to.equal(0)
   })
 
   it('檢查規則：停用後會沒有能登入的管理者就拒絕（不論是誰做的）', function *() {

@@ -5,6 +5,7 @@ import hashids from 'src/shared/utils/hashids-plus'
 import RestAuth from 'src/server/passport/auth/rest-auth-admin' // 後台一律要管理者的 token（2026-12-03）
 import RestAuthLoose from 'src/server/passport/auth/rest-auth-loose'
 import db from 'src/server/db'
+import models from 'src/server/db/models'
 import queryType from 'query-types'
 import checkRemoval from './admin-guard'
 
@@ -75,40 +76,46 @@ export default new Resource('admins', {
 
       // updateAll
       // 2026-12-07：原本 each + co 不等結果、錯誤也吞掉，伺服器也不擋「停用自己／停用到沒有管理者」
-      // （只有畫面擋自己）。改成先全部檢查過才動，一筆一筆等它寫完。
-      try {
-        const toBlock = body.type === 'blocked'
-        const targets = []
-        for (const hid of body.blocked) {
-          const target = yield User.load(hid)
-          if (!target) {
-            reject(this, 404, '找不到這位管理者')
-            return
-          }
-          targets.push(target)
+      // （只有畫面擋自己）。改成先全部檢查過才動，整批包在一個交易裡：
+      // 中途失敗就全部復原、回 500 並記錯誤；成功才逐筆記稽核。
+      const toBlock = body.type === 'blocked'
+      const targets = []
+      for (const hid of body.blocked) {
+        const target = yield User.load(hid)
+        if (!target) {
+          reject(this, 404, '找不到這位管理者')
+          return
         }
-
-        if (toBlock) {
-          const refused = yield* checkRemoval(this.user, targets)
-          if (refused) {
-            reject(this, 403, refused)
-            return
-          }
-        }
-
-        for (const target of targets) {
-          yield User.update(hashids.encode(target.id), { status: toBlock ? 1 : 0 })
-        }
-        audit(this.user, toBlock ? '停用' : '恢復', targets)
-
-        this.type = 'json'
-        this.status = 201
-        this.body = { done: true }
-      } catch (err) {
-        this.type = 'json'
-        this.status = 200
-        this.body = err
+        targets.push(target)
       }
+
+      if (toBlock) {
+        const refused = yield* checkRemoval(this.user, targets)
+        if (refused) {
+          reject(this, 403, refused)
+          return
+        }
+      }
+
+      const transaction = yield models.sequelize.transaction()
+      try {
+        for (const target of targets) {
+          yield User.update(hashids.encode(target.id), { status: toBlock ? 1 : 0 }, { transaction })
+        }
+        yield transaction.commit()
+      } catch (err) {
+        yield transaction.rollback()
+        console.error(`[admin-audit] ${new Date().toISOString()} ${toBlock ? '停用' : '恢復'}失敗、已全部復原:`, err && err.message)
+        reject(this, 500, '停用／恢復失敗，已全部復原，請重試')
+        return
+      }
+      for (const target of targets) {
+        audit(this.user, toBlock ? '停用' : '恢復', [ target ])
+      }
+
+      this.type = 'json'
+      this.status = 201
+      this.body = { done: true }
     } else {
       const rule = {
         email: { type: 'email', required: true, allowEmpty: false },
@@ -162,6 +169,8 @@ export default new Resource('admins', {
   // PUT /users/:user
   update: [ RestAuth, function *(next) {
     const body = this.request.body
+    // 改密碼只能走 password 欄位（會雜湊）；直接帶 passwd 會原樣寫進資料庫，先拿掉（2026-12-07 小布審查）
+    delete body.passwd
 
     const rule = {
       name: { type: 'string', required: false, allowEmpty: true },

@@ -31,7 +31,7 @@ exports.loadByEmail = function *(email) {
   })
 }
 
-exports.update = function *(hid, user) {
+exports.update = function *(hid, user, options = {}) {
   const fillable = [ 'name', 'passwd', 'status', 'comment' ]
   const id = +hashids.decode(hid)
   if (!isFinite(id)) return false
@@ -40,9 +40,10 @@ exports.update = function *(hid, user) {
     user.passwd = yield bcrypt.hash(user.password, salt)
   }
   const u = yield models.admins.findOne({
-    where: { id: id }
+    where: { id: id },
+    transaction: options.transaction
   })
-  return yield u.update(user, { fields: fillable })
+  return yield u.update(user, { fields: fillable, transaction: options.transaction })
 }
 
 exports.destroy = function *(hid) {
