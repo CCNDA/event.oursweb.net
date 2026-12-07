@@ -114,3 +114,8 @@ exports.searchWithCount = function* (offset = 0, limit = 20, pattern, status) {
 exports.count = function *() {
   return yield models.admins.count()
 }
+
+// 還能登入後台的管理者人數（status 0）
+exports.countActive = function *() {
+  return yield models.admins.count({ where: { status: 0 } })
+}
