@@ -105,8 +105,10 @@ export function publicUrl (rest) {
   const c = config()
   if (!c.publicBase) return null
   const clean = String(rest || '').replace(/^\/+/, '')
-  if (!clean || clean.split('/').some((s) => s === '..' || s === '.')) return null
-  return c.publicBase + '/' + clean.split('/').map((s) => encodeURIComponent(decodeURIComponentSafe(s))).join('/')
+  // 先解碼再檢查，%2e%2e 也擋得到（小布 12/9 審查 B）
+  const parts = clean.split('/').map(decodeURIComponentSafe)
+  if (!clean || parts.some((s) => s === '..' || s === '.' || s === '' || s.indexOf('/') >= 0 || s.indexOf('\\') >= 0)) return null
+  return c.publicBase + '/' + parts.map((s) => encodeURIComponent(s)).join('/')
 }
 
 function decodeURIComponentSafe (s) {
