@@ -17,6 +17,23 @@ const mimeTypes = [
 
 const today = moment().format('YYYYMMDD')
 
+// 副檔名也要對得上類型：本機 /uploads/* 回應類型是照副檔名給的，只看瀏覽器自報的 mimetype 不夠
+const extTypes = {
+  jpg: ['image/jpeg'],
+  jpeg: ['image/jpeg'],
+  png: ['image/png'],
+  gif: ['image/gif'],
+  pdf: ['application/pdf'],
+  doc: ['application/msword', 'application/vnd.ms-word'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+}
+
+function allowedFile (extension, mimetype) {
+  const ext = String(extension || '').toLowerCase()
+  return Object.prototype.hasOwnProperty.call(extTypes, ext) && includes(extTypes[ext], mimetype)
+}
+
+
 const MulterMiddleware = multer({
   putSingleFilesInArray: true,
   dest: './uploads/' + today + '/',
@@ -32,7 +49,7 @@ const MulterMiddleware = multer({
     fs.unlink('./' + today + '/' + file.path)
   },
   onFileUploadStart: (file, req, res) => {
-    return includes(mimeTypes, file.mimetype)
+    return includes(mimeTypes, file.mimetype) && allowedFile(file.extension, file.mimetype)
   }
 })
 
