@@ -17,6 +17,7 @@ import * as LocaleActions from 'shared/actions/LocaleActions'
 import url from 'url'
 import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
+import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
 
@@ -74,6 +75,12 @@ export default function(app) {
           this.body = fs.createReadStream(location)
         }
       } catch (err) {
+        // 本機沒有（已搬到 R2）→ 302 到公開網址；沒設定照舊 404
+        const to = r2PublicUrl(this.path.replace(/^\/uploads\//, ''))
+        if (to) {
+          this.redirect(to)
+          return
+        }
         this.status = 404
         this.body = '404'
       }
