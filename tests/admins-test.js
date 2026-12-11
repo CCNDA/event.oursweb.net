@@ -237,4 +237,31 @@ describe('admin: 指定／取消管理者', function () {
     const disabled = yield models.admins.findOne({ where: { id: a.id }, raw: true })
     expect(yield* checkRemoval({ id: b.id }, [ disabled ])).to.equal(null)
   })
+
+  it('完全沒帶 token：列表、新增、修改、刪除都回 401（不是 500）', function *() {
+    const hidB = hashids.encode(b.id)
+    let res = yield call(supertest(server).get('/api/admin/v1/admins'))
+    expect(res.status).to.equal(401)
+    res = yield call(supertest(server).post('/api/admin/v1/admins').send({ email: 'x@example.com', password: 'secret123' }))
+    expect(res.status).to.equal(401)
+    expect(yield statusOf('x@example.com')).to.equal(null)
+    res = yield call(supertest(server).put('/api/admin/v1/admins/' + hidB).send({ status: 1 }))
+    expect(res.status).to.equal(401)
+    res = yield call(supertest(server).del('/api/admin/v1/admins/' + hidB))
+    expect(res.status).to.equal(401)
+    expect(yield statusOf('b@example.com')).to.equal(0)
+  })
+
+  it('標頭不是「JWT 」開頭（Bearer、小寫 jwt）也當沒帶：回 401（不是 500）', function *() {
+    for (const h of ['Bearer abc.def.ghi', 'jwt abc.def.ghi']) {
+      const res = yield call(supertest(server).get('/api/admin/v1/admins').set('Authorization', h))
+      expect(res.status, h).to.equal(401)
+    }
+  })
+
+  it('完全沒帶 token、但還沒有任何管理者（第一次安裝）：列表照樣放行', function *() {
+    yield models.admins.destroy({ where: {}, force: true })
+    const res = yield call(supertest(server).get('/api/admin/v1/admins'))
+    expect(res.status).to.equal(200)
+  })
 })
