@@ -252,6 +252,13 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield statusOf('b@example.com')).to.equal(0)
   })
 
+  it('標頭不是「JWT 」開頭（Bearer、小寫 jwt）也當沒帶：回 401（不是 500）', function *() {
+    for (const h of ['Bearer abc.def.ghi', 'jwt abc.def.ghi']) {
+      const res = yield call(supertest(server).get('/api/admin/v1/admins').set('Authorization', h))
+      expect(res.status, h).to.equal(401)
+    }
+  })
+
   it('完全沒帶 token、但還沒有任何管理者（第一次安裝）：列表照樣放行', function *() {
     yield models.admins.destroy({ where: {}, force: true })
     const res = yield call(supertest(server).get('/api/admin/v1/admins'))
