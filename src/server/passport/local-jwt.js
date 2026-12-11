@@ -15,7 +15,7 @@ opts.expiresIn = config.jwt.OPTIONS.EXP
 opts.issuer = config.jwt.OPTIONS.ISS
 opts.audience = config.jwt.OPTIONS.AUD
 
-export default passport.use(new JwtStrategy(opts, function (payload, done) {
+const strategy = new JwtStrategy(opts, function (payload, done) {
   co(function* () {
     try {
       let user
@@ -40,4 +40,20 @@ export default passport.use(new JwtStrategy(opts, function (payload, done) {
   .catch(function (err) {
     return done(err, null, payload)
   })
-}))
+})
+
+// 2026-12-11：完全沒帶 token（沒有 Authorization 標頭、body 也沒有 auth_token）時直接 fail＝沒登入。
+// passport-jwt 1.2.1 這時會改去讀網址參數，對 url.parse 的 query（沒有原型的物件）呼叫 hasOwnProperty 而丟例外，
+// 整個請求變 500（12/04 起 log 就有）。fail 之後各守門照原本「沒有 user」那條走：後台 401；
+// admins 表還是空的第一次安裝時 rest-auth-loose 照樣放行。網址參數帶 token 本來就一定當掉，所以沒有人在用。
+const authenticate = strategy.authenticate
+strategy.authenticate = function (req, options) {
+  const hasHeader = !!(req.headers && req.headers.authorization)
+  const hasBody = !!(req.body && req.body.auth_token)
+  if (!hasHeader && !hasBody) {
+    return this.fail(new Error('No auth token'))
+  }
+  return authenticate.call(this, req, options)
+}
+
+export default passport.use(strategy)
