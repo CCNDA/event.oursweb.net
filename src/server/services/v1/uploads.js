@@ -4,6 +4,7 @@ import multer from 'koa-multer'
 import fs from 'fs'
 import { includes } from 'lodash'
 import moment from 'moment'
+import { config as r2Config, putFile as r2Put } from 'src/server/r2'
 
 const mimeTypes = [
   'image/jpeg',
@@ -16,6 +17,23 @@ const mimeTypes = [
 ]
 
 const today = moment().format('YYYYMMDD')
+
+// 副檔名也要對得上類型：本機 /uploads/* 回應類型是照副檔名給的，只看瀏覽器自報的 mimetype 不夠
+const extTypes = {
+  jpg: ['image/jpeg'],
+  jpeg: ['image/jpeg'],
+  png: ['image/png'],
+  gif: ['image/gif'],
+  pdf: ['application/pdf'],
+  doc: ['application/msword', 'application/vnd.ms-word'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+}
+
+function allowedFile (extension, mimetype) {
+  const ext = String(extension || '').toLowerCase()
+  return Object.prototype.hasOwnProperty.call(extTypes, ext) && includes(extTypes[ext], mimetype)
+}
+
 
 const MulterMiddleware = multer({
   putSingleFilesInArray: true,
@@ -32,7 +50,7 @@ const MulterMiddleware = multer({
     fs.unlink('./' + today + '/' + file.path)
   },
   onFileUploadStart: (file, req, res) => {
-    return includes(mimeTypes, file.mimetype)
+    return includes(mimeTypes, file.mimetype) && allowedFile(file.extension, file.mimetype)
   }
 })
 
@@ -43,6 +61,14 @@ export default new Resource('uploads', {
       const filename = Object.keys(this.req.files)[0]
       const fileinfo = this.req.files[filename][0]
       if (!fileinfo.failed) {
+        // 同時傳一份到 R2；失敗只記 log，本機檔還在，網站照常能讀
+        if (r2Config().canWrite) {
+          try {
+            yield r2Put(fileinfo.path, today + '/' + fileinfo.name, fileinfo.mimetype)
+          } catch (err) {
+            console.error('[uploads] R2 上傳失敗', today + '/' + fileinfo.name, err.message)
+          }
+        }
         this.body = {
           response: {
             name: today + '/' + fileinfo.name,

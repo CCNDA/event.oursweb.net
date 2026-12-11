@@ -2,6 +2,7 @@ import nunjucks from 'nunjucks'
 import route from 'koa-route'
 import fs from 'fs'
 import path from 'path'
+import { siteVersion } from 'src/server/version'
 
 nunjucks.configure('views', {
   autoescape: true
@@ -20,7 +21,8 @@ function *reactRoute () {
   }
   this.body = nunjucks.render('admin.html', {
     env: process.env,
-    assets
+    assets,
+    siteVersion: siteVersion()
   })
 }
 
