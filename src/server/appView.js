@@ -18,6 +18,7 @@ import url from 'url'
 import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
+import { siteVersion } from 'src/server/version'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
 
@@ -188,6 +189,7 @@ export default function(app) {
         head,
         env: process.env,
         stateFromServer: serverState,
+        siteVersion: siteVersion(),
       })
 
       resolver.clear()
