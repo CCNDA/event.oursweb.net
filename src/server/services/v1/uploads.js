@@ -4,6 +4,7 @@ import multer from 'koa-multer'
 import fs from 'fs'
 import { includes } from 'lodash'
 import moment from 'moment'
+import { config as r2Config, putFile as r2Put } from 'src/server/r2'
 
 const mimeTypes = [
   'image/jpeg',
@@ -60,6 +61,14 @@ export default new Resource('uploads', {
       const filename = Object.keys(this.req.files)[0]
       const fileinfo = this.req.files[filename][0]
       if (!fileinfo.failed) {
+        // 同時傳一份到 R2；失敗只記 log，本機檔還在，網站照常能讀
+        if (r2Config().canWrite) {
+          try {
+            yield r2Put(fileinfo.path, today + '/' + fileinfo.name, fileinfo.mimetype)
+          } catch (err) {
+            console.error('[uploads] R2 上傳失敗', today + '/' + fileinfo.name, err.message)
+          }
+        }
         this.body = {
           response: {
             name: today + '/' + fileinfo.name,
