@@ -4,7 +4,8 @@ import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import * as AdminActions from 'client/admin/actions/AdminActions'
 import * as AuthActions from 'client/admin/actions/AuthActions'
-import { isEmpty, includes } from 'lodash'
+import { BLOCK_ADMIN_FAILED, DELETE_ADMIN_FAILED } from 'client/admin/constants/ActionTypes'
+import { isEmpty, includes, uniq } from 'lodash'
 
 let swal
 if (process.env.BROWSER) {
@@ -59,12 +60,12 @@ class DisabledHandler extends Component {
     return dispatch(AuthActions.showUser(token)).then(() => {
       const { user } = this.props.auth
       if (includes(checked, user.id)) {
-        swal('Oops...', '不應該封鎖自己。', 'error')
+        this.alert('Oops...', '不應該封鎖自己。', 'error')
         return Promise.reject('Oops')
       } else {
         if (!isEmpty(checked)) {
           return new Promise((resolve, reject) => {
-            swal({
+            this.alert({
               title: '您確定嗎？',
               text: '這會永久封鎖管理者（無法再新增）',
               type: 'warning',
@@ -75,11 +76,24 @@ class DisabledHandler extends Component {
               closeOnConfirm: false,
               showLoaderOnConfirm: true
             }, function() {
-              return dispatch(this.asyncDeportAction(checked)).then(() => {
-                swal('刪除', '封鎖作業完成', 'success')
-                resolve(this.handlePageClick(this.state.page))
+              return dispatch(this.asyncDeportAction(checked)).then(results => {
+                // 2026-12-12：每一筆的結果都要看；原本失敗也顯示「封鎖作業完成」
+                const failed = (results || []).filter(r => r && r.type === DELETE_ADMIN_FAILED)
+                if (failed.length === 0) {
+                  this.alert('刪除', '封鎖作業完成', 'success')
+                  resolve(this.handlePageClick(this.state.page))
+                  return
+                }
+                const message = uniq(failed.map(r => r.errors)).join('；')
+                const done = checked.length - failed.length
+                this.alert('封鎖失敗',
+                  done > 0 ? `${done} 位已封鎖，${failed.length} 位失敗：${message}` : message,
+                  'error')
+                // 可能有部分成功，清單還是重載；但這次操作算失敗
+                this.handlePageClick(this.state.page)
+                reject(message)
               }).catch((err) => {
-                swal('Oops...', err, 'error')
+                this.alert('Oops...', AdminActions.errorMessageOf(err), 'error')
                 reject(err)
               })
             }.bind(this))
@@ -98,9 +112,19 @@ class DisabledHandler extends Component {
       type: 'unblocked'
     }
 
-    return dispatch(AdminActions.blockAdmins(form)).then(() => {
-      return this.handlePageClick(this.state.page)
+    // 2026-12-12：失敗要跳出後台回的原因，成功才重載清單（原本不管結果都重載、沒有提示）
+    return dispatch(AdminActions.blockAdmins(form)).then(result => {
+      if (!result || result.type !== BLOCK_ADMIN_FAILED) {
+        return this.handlePageClick(this.state.page)
+      }
+      this.alert('恢復失敗', result.errors, 'error')
+      return Promise.reject(result.errors)
     })
+  }
+
+  // 跳出提示（包一層，測試時可以換掉；伺服器端算畫面時沒有 swal）
+  alert (...args) {
+    return swal(...args)
   }
 
   render () {
