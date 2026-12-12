@@ -105,6 +105,47 @@ async function remove (id, token) {
   })
 }
 
+// 2026-12-12：把後台 API 的失敗回應整理成一句給人看的話（票「管理者停用／刪除失敗時畫面沒有錯誤提示」）。
+// 後台回錯的樣子有幾種：
+//   403／404／500：superagent 的 err.response.body = { errors: [ { message } ] }
+//   200 參數檢查失敗：body = [ { message, field, code } ]
+//   200 但內容不對（例如 {}）：沒有訊息
+// 原本 catch 只留 err.message（"Forbidden" 之類），後台寫的「不能停用或刪除自己」就不見了。
+const DEFAULT_ERROR = '操作失敗，請重新整理後再試一次'
+
+function messagesOf (list) {
+  return list
+    .map(e => (typeof e === 'string' ? e : (e && e.message) || ''))
+    .filter(m => !!m)
+}
+
+export function errorMessageOf (errOrBody) {
+  if (!errOrBody) return DEFAULT_ERROR
+  if (typeof errOrBody === 'string') return errOrBody
+
+  // superagent 錯誤：先看後台回的內容
+  if (errOrBody.response) {
+    const fromBody = errorMessageOf(errOrBody.response.body)
+    if (fromBody !== DEFAULT_ERROR) return fromBody
+    const status = errOrBody.status || errOrBody.response.status
+    return status ? `${DEFAULT_ERROR}（HTTP ${status}）` : DEFAULT_ERROR
+  }
+
+  if (isArray(errOrBody)) {
+    const msgs = messagesOf(errOrBody)
+    return msgs.length ? msgs.join('；') : DEFAULT_ERROR
+  }
+  if (isArray(errOrBody.errors)) {
+    const msgs = messagesOf(errOrBody.errors)
+    if (msgs.length) return msgs.join('；')
+  } else if (typeof errOrBody.errors === 'string' && errOrBody.errors) {
+    return errOrBody.errors
+  }
+  // 連不上伺服器之類（沒有 response）的 Error
+  if (errOrBody instanceof Error && errOrBody.message) return errOrBody.message
+  return DEFAULT_ERROR
+}
+
 export function blockAdmins (form) {
   return async dispatch => {
     dispatch({ type: BLOCK_ADMIN_STARTED })
@@ -118,13 +159,13 @@ export function blockAdmins (form) {
       } else {
         return dispatch({
           type: BLOCK_ADMIN_FAILED,
-          errors: res.errors ? res.errors : res
+          errors: errorMessageOf(res)
         })
       }
     } catch (err) {
       return dispatch({
         type: BLOCK_ADMIN_FAILED,
-        errors: err.message
+        errors: errorMessageOf(err)
       })
     }
   }
@@ -230,13 +271,13 @@ export function deport (id) {
       } else {
         return dispatch({
           type: DELETE_ADMIN_FAILED,
-          errors: admin.errors ? admin.errors : admin
+          errors: errorMessageOf(admin)
         })
       }
     } catch (err) {
       return dispatch({
         type: DELETE_ADMIN_FAILED,
-        errors: err.message
+        errors: errorMessageOf(err)
       })
     }
   }
