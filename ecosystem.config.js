@@ -12,6 +12,8 @@ module.exports = {
       },
       exec_mode: 'cluster_mode',
       wait_ready: true,
+      // 等 ready 最多 120 秒（啟動要做 sequelize.sync，正式機實測約 57 秒才聽 port）；逾時 pm2 照樣換，不會卡死
+      listen_timeout: 120000,
       instances: 'max',
       pmx: false
     }

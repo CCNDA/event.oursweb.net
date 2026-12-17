@@ -156,8 +156,13 @@ const port = process.env.PORT || 3000
 co(function *() {
   const connection = yield models.sequelize.sync()
   if (connection) {
-    app.listen(port)
-    debug('koa')(`App started listening on port ${port}`)
+    const server = app.listen(port, () => {
+      debug('koa')(`App started listening on port ${server.address().port}`)
+      // 2026-12-18：ecosystem.config.js 設了 wait_ready，pm2 reload 會等這個 ready 才把舊程序收掉；
+      // 原本沒送，pm2 只能等到逾時，一次 reload 約 50 秒空窗（活動網 12/3 部署時發現）。
+      // 不是 pm2 帶起來的（make dev、測試）沒有 process.send，就不送。
+      if (typeof process.send === 'function') process.send('ready')
+    })
   }
 })
 
