@@ -1,9 +1,8 @@
 import Resource from 'koa-resource-router'
 import RestAuth from 'src/server/passport/auth/rest-auth'
 import multer from 'koa-multer'
-import fs from 'fs'
 import { includes } from 'lodash'
-import moment from 'moment'
+import { UPLOAD_ROOT, changeDest, dayOf, onFileSizeLimit } from 'src/server/services/v1/upload-dest'
 import { config as r2Config, putFile as r2Put } from 'src/server/r2'
 
 const mimeTypes = [
@@ -15,8 +14,6 @@ const mimeTypes = [
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 ]
-
-const today = moment().format('YYYYMMDD')
 
 // 副檔名也要對得上類型：本機 /uploads/* 回應類型是照副檔名給的，只看瀏覽器自報的 mimetype 不夠
 const extTypes = {
@@ -37,7 +34,8 @@ function allowedFile (extension, mimetype) {
 
 const MulterMiddleware = multer({
   putSingleFilesInArray: true,
-  dest: './uploads/' + today + '/',
+  dest: UPLOAD_ROOT,
+  changeDest: (dest, req, res) => changeDest(dest, req, res),
   rename: function (fieldname, filename) {
     return filename + '_' + Date.now()
   },
@@ -45,10 +43,7 @@ const MulterMiddleware = multer({
     fileSize: 1024 * 1024 * 5,
     files: 1
   },
-  onFileSizeLimit: (file) => {
-    file.failed = true
-    fs.unlink('./' + today + '/' + file.path)
-  },
+  onFileSizeLimit,
   onFileUploadStart: (file, req, res) => {
     return includes(mimeTypes, file.mimetype) && allowedFile(file.extension, file.mimetype)
   }
@@ -61,17 +56,18 @@ export default new Resource('uploads', {
       const filename = Object.keys(this.req.files)[0]
       const fileinfo = this.req.files[filename][0]
       if (!fileinfo.failed) {
+        const day = dayOf(fileinfo.path)
         // 同時傳一份到 R2；失敗只記 log，本機檔還在，網站照常能讀
         if (r2Config().canWrite) {
           try {
-            yield r2Put(fileinfo.path, today + '/' + fileinfo.name, fileinfo.mimetype)
+            yield r2Put(fileinfo.path, day + '/' + fileinfo.name, fileinfo.mimetype)
           } catch (err) {
-            console.error('[uploads] R2 上傳失敗', today + '/' + fileinfo.name, err.message)
+            console.error('[uploads] R2 上傳失敗', day + '/' + fileinfo.name, err.message)
           }
         }
         this.body = {
           response: {
-            name: today + '/' + fileinfo.name,
+            name: day + '/' + fileinfo.name,
             ext: fileinfo.extension
           }
         }
