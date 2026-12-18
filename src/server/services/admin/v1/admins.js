@@ -244,9 +244,10 @@ export default new Resource('admins', {
       this.status = 200
       this.body = hashids.encodeJson(user)
     } catch (err) {
-      this.type = 'json'
-      this.status = 404
-      this.body = err
+      // 原本 this.body = err，Sequelize 原始錯誤（含 SQL）會進網路回應；
+      // 改成固定文字，原錯誤只留在程式紀錄（pm2 log）（2026-12-18，票 1221545457963170）
+      console.error(`[admin-destroy-error] ${new Date().toISOString()} 刪除管理者失敗:`, err && err.message)
+      reject(this, 500, '刪除失敗，請稍後再試')
     }
   }]
 })

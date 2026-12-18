@@ -201,6 +201,27 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield bcrypt.compare('newpass789', stored)).to.equal(true)
   })
 
+  it('刪除時資料庫出錯：回 500 與固定文字，不把原始錯誤（SQL）放進回應', function *() {
+    const orig = db.admins.destroy
+    db.admins.destroy = function *() {
+      const err = new Error('SQLITE_ERROR: near "DELETE FROM `admins`": syntax error')
+      err.name = 'SequelizeDatabaseError'
+      err.sql = 'DELETE FROM `admins` WHERE `id` = 2'
+      throw err
+    }
+    let res
+    try {
+      res = yield call(supertest(server).delete('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a)))
+    } finally {
+      db.admins.destroy = orig
+    }
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '刪除失敗，請稍後再試' } ] })
+    expect(JSON.stringify(res.body)).to.not.match(/SQL|DELETE FROM|Sequelize/)
+    expect(yield statusOf('b@example.com')).to.equal(0)
+  })
+
   it('批次停用中途失敗：全部復原、回 500', function *() {
     const c = yield makeAdmin('c@example.com')
     const d = yield makeAdmin('d@example.com')
