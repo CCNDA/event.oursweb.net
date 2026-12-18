@@ -222,6 +222,97 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield statusOf('b@example.com')).to.equal(0)
   })
 
+  // 2026-12-18 大沈審查（票 1221545457963170）：create／show／update 也不可把原始例外放進回應，
+  // 內部日誌只記錯誤類別與代碼，不記 message（可能含 SQL 與欄位值）
+  function dbError () {
+    const err = new Error('SQLITE_ERROR: near "UPDATE `admins` SET `email`=\'leak@example.com\'": syntax error')
+    err.name = 'SequelizeDatabaseError'
+    err.sql = 'UPDATE `admins` SET `email`=\'leak@example.com\''
+    err.parent = { code: 'SQLITE_ERROR' }
+    return err
+  }
+
+  function *withStub (name, fn, body) {
+    const orig = db.admins[name]
+    const origErr = console.error
+    const logged = []
+    db.admins[name] = fn
+    console.error = (...args) => { logged.push(args.join(' ')) }
+    try {
+      return { res: yield body(), logged }
+    } finally {
+      db.admins[name] = orig
+      console.error = origErr
+    }
+  }
+
+  function expectNoLeak (res, logged) {
+    expect(JSON.stringify(res.body)).to.not.match(/SQL|UPDATE|INSERT|SELECT|Sequelize|leak@example\.com/)
+    expect(logged.join('\n')).to.not.match(/UPDATE|INSERT|SELECT|leak@example\.com/)
+    expect(logged.join('\n')).to.match(/SequelizeDatabaseError SQLITE_ERROR/)
+  }
+
+  it('新增時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('create', function *() { throw dbError() }, () =>
+      call(supertest(server).post('/api/admin/v1/admins')
+        .set('Authorization', tokenOf(a))
+        .send({ email: 'c@example.com', password: 'secret123' })))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '新增失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('新增重複 Email：回 409 與固定提示（不是原始 Sequelize 錯誤）', function *() {
+    const res = yield call(supertest(server).post('/api/admin/v1/admins')
+      .set('Authorization', tokenOf(a))
+      .send({ email: 'b@example.com', password: 'secret123' }))
+    expect(res.status).to.equal(409)
+    expect(res.body).to.deep.equal({ errors: [ { message: '這個 Email 已經有管理者使用' } ] })
+  })
+
+  it('新增時欄位驗證錯誤照舊回 200＋驗證結果（不受本次修改影響）', function *() {
+    const res = yield call(supertest(server).post('/api/admin/v1/admins')
+      .set('Authorization', tokenOf(a))
+      .send({ email: 'not-an-email', password: 'secret123' }))
+    expect(res.status).to.equal(200)
+    expect(res.body).to.be.an('array')
+    expect(res.body[0].field).to.equal('email')
+  })
+
+  it('讀取時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('load', function *() { throw dbError() }, () =>
+      call(supertest(server).get('/api/admin/v1/admins/' + hashids.encode(a.id))
+        .set('Authorization', tokenOf(a))))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '讀取失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('讀取別人的資料：回 404 與固定文字', function *() {
+    const res = yield call(supertest(server).get('/api/admin/v1/admins/' + hashids.encode(b.id))
+      .set('Authorization', tokenOf(a)))
+    expect(res.status).to.equal(404)
+    expect(res.body).to.deep.equal({ errors: [ { message: '找不到這位管理者' } ] })
+  })
+
+  it('修改時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('update', function *() { throw dbError() }, () =>
+      call(supertest(server).put('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a))
+        .send({ name: 'bb' })))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '更新失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('刪除時資料庫出錯：日誌只記類別與代碼', function *() {
+    const { res, logged } = yield* withStub('destroy', function *() { throw dbError() }, () =>
+      call(supertest(server).delete('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a))))
+    expect(res.status).to.equal(500)
+    expectNoLeak(res, logged)
+  })
+
   it('批次停用中途失敗：全部復原、回 500', function *() {
     const c = yield makeAdmin('c@example.com')
     const d = yield makeAdmin('d@example.com')

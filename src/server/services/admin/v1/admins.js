@@ -17,6 +17,18 @@ function reject (ctx, status, message) {
   ctx.body = { errors: [ { message } ] }
 }
 
+// 內部錯誤只記類別與代碼，不記 message（Sequelize 的 message 可能帶 SQL 與欄位值）（2026-12-18，票 1221545457963170）
+function logInternal (tag, action, err) {
+  const name = err && err.name ? err.name : 'Error'
+  const code = err && (err.parent || err.original) ? (err.parent || err.original).code : undefined
+  console.error(`[${tag}] ${new Date().toISOString()} ${action}: ${name}${code ? ' ' + code : ''}`)
+}
+
+// 重複 Email 是使用者可修正的錯，回固定提示；其他例外一律固定訊息
+function isUniqueError (err) {
+  return !!err && err.name === 'SequelizeUniqueConstraintError'
+}
+
 // 管理者異動紀錄：寫進程式紀錄（pm2 log），不含密碼
 function audit (actor, action, targets) {
   const who = actor && actor.email ? actor.email : '(未登入)'
@@ -104,11 +116,11 @@ export default new Resource('admins', {
         }
         yield transaction.commit()
       } catch (err) {
-        console.error(`[admin-audit-error] ${new Date().toISOString()} ${toBlock ? '停用' : '恢復'}失敗、復原交易:`, err && err.message)
+        logInternal('admin-audit-error', `${toBlock ? '停用' : '恢復'}失敗、復原交易`, err)
         try {
           yield transaction.rollback()
         } catch (rollbackErr) {
-          console.error(`[admin-audit-error] ${new Date().toISOString()} 復原交易也失敗:`, rollbackErr && rollbackErr.message)
+          logInternal('admin-audit-error', '復原交易也失敗', rollbackErr)
         }
         reject(this, 500, '停用／恢復失敗，已全部復原，請重試')
         return
@@ -142,9 +154,13 @@ export default new Resource('admins', {
         this.status = 201
         this.body = hashids.encodeJson(user)
       } catch (err) {
-        this.type = 'json'
-        this.status = 200
-        this.body = err
+        // 原本 this.body = err（200），原始例外會進網路回應（2026-12-18 大沈審查，票 1221545457963170）
+        logInternal('admin-create-error', '新增管理者失敗', err)
+        if (isUniqueError(err)) {
+          reject(this, 409, '這個 Email 已經有管理者使用')
+        } else {
+          reject(this, 500, '新增失敗，請稍後再試')
+        }
       }
     }
   }],
@@ -152,7 +168,8 @@ export default new Resource('admins', {
   show: [ RestAuth, function *(next) {
     try {
       if (hashids.decode(this.params.admin) !== +this.user.id) {
-        throw new Error('user check failed')
+        reject(this, 404, '找不到這位管理者')
+        return
       }
 
       const user = yield User.load(this.params.admin)
@@ -161,9 +178,9 @@ export default new Resource('admins', {
       this.status = 200
       this.body = hashids.encodeJson(user)
     } catch (err) {
-      this.type = 'json'
-      this.status = 404
-      this.body = err
+      // 原本 404＋this.body = err（2026-12-18 大沈審查，票 1221545457963170）
+      logInternal('admin-show-error', '讀取管理者失敗', err)
+      reject(this, 500, '讀取失敗，請稍後再試')
     }
   }],
   // GET /users/:user/edit
@@ -216,9 +233,13 @@ export default new Resource('admins', {
       this.status = 201
       this.body = hashids.encodeJson(user)
     } catch (err) {
-      this.type = 'json'
-      this.status = 404
-      this.body = err
+      // 原本 404＋this.body = err（2026-12-18 大沈審查，票 1221545457963170）
+      logInternal('admin-update-error', '更新管理者失敗', err)
+      if (isUniqueError(err)) {
+        reject(this, 409, '這個 Email 已經有管理者使用')
+      } else {
+        reject(this, 500, '更新失敗，請稍後再試')
+      }
     }
   }],
   // DELETE /users/:user
@@ -246,7 +267,7 @@ export default new Resource('admins', {
     } catch (err) {
       // 原本 this.body = err，Sequelize 原始錯誤（含 SQL）會進網路回應；
       // 改成固定文字，原錯誤只留在程式紀錄（pm2 log）（2026-12-18，票 1221545457963170）
-      console.error(`[admin-destroy-error] ${new Date().toISOString()} 刪除管理者失敗:`, err && err.message)
+      logInternal('admin-destroy-error', '刪除管理者失敗', err)
       reject(this, 500, '刪除失敗，請稍後再試')
     }
   }]
