@@ -339,6 +339,52 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield statusOf('d@example.com')).to.equal(0)
   })
 
+  // 2026-12-19 大沈審查附註：復原交易本身也失敗時，不可回「已全部復原」
+  it('批次停用中途失敗、復原也失敗：回 500，訊息不說「已全部復原」，日誌不含原始訊息', function *() {
+    const c = yield makeAdmin('c@example.com')
+    const origUpdate = db.admins.update
+    const origTx = models.sequelize.transaction
+    const origErr = console.error
+    const logged = []
+    let calls = 0
+    db.admins.update = function *(...args) {
+      calls += 1
+      if (calls === 2) throw new Error('simulated failure')
+      return yield origUpdate(...args)
+    }
+    models.sequelize.transaction = function () {
+      return origTx.apply(this, arguments).then((tx) => {
+        const realRollback = tx.rollback.bind(tx)
+        tx.rollback = function () {
+          return realRollback().then(() => {
+            const e = new Error('rollback failed: connection lost UPDATE `admins`')
+            e.name = 'SequelizeConnectionError'
+            throw e
+          })
+        }
+        return tx
+      })
+    }
+    console.error = (...args) => { logged.push(args.join(' ')) }
+    let res
+    try {
+      res = yield call(supertest(server).post('/api/admin/v1/admins')
+        .set('Authorization', tokenOf(a))
+        .send({ blocked: [ hashids.encode(b.id), hashids.encode(c.id) ], type: 'blocked' }))
+    } finally {
+      db.admins.update = origUpdate
+      models.sequelize.transaction = origTx
+      console.error = origErr
+    }
+    expect(calls).to.equal(2)
+    expect(res.status).to.equal(500)
+    expect(res.body.errors[0].message).to.not.match(/已全部復原/)
+    expect(res.body.errors[0].message).to.match(/復原也沒有完成/)
+    expect(JSON.stringify(res.body)).to.not.match(/rollback|connection lost|UPDATE|Sequelize/)
+    expect(logged.join('\n')).to.match(/復原交易也失敗/)
+    expect(logged.join('\n')).to.not.match(/connection lost|UPDATE/)
+  })
+
   it('檢查規則：停用後會沒有能登入的管理者就拒絕（不論是誰做的）', function *() {
     // 經過 API 時操作者自己一定是啟用中，所以這條只會在「停用自己」時碰到；
     // 這裡直接測規則本身，防止日後改了自己的判斷就失守。

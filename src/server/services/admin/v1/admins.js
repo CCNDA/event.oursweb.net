@@ -117,12 +117,17 @@ export default new Resource('admins', {
         yield transaction.commit()
       } catch (err) {
         logInternal('admin-audit-error', `${toBlock ? '停用' : '恢復'}失敗、復原交易`, err)
+        // 2026-12-19 大沈審查附註（票 1221545457963170）：復原本身失敗時，不能再告訴使用者「已全部復原」
+        let rolledBack = true
         try {
           yield transaction.rollback()
         } catch (rollbackErr) {
+          rolledBack = false
           logInternal('admin-audit-error', '復原交易也失敗', rollbackErr)
         }
-        reject(this, 500, '停用／恢復失敗，已全部復原，請重試')
+        reject(this, 500, rolledBack
+          ? '停用／恢復失敗，已全部復原，請重試'
+          : '停用／恢復失敗，復原也沒有完成，請重新整理清單確認每位管理者的狀態')
         return
       }
       for (const target of targets) {
