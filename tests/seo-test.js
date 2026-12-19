@@ -19,12 +19,15 @@ function call (req) {
   })
 }
 
+// 照正式站 /api/v1/posts/:hid 實際回的樣子（12/19 實查）：id 是編過的 hid、日期 ISO、
+// 只顯示日期的活動存台北午夜（16:00Z）、發布者名稱攤平成 'user.name'
+const HID = hashids.encode(42)
 const POST = {
-  id: 42,
+  id: HID,
   title: '聖誕佈道會',
   content: '<p>歡迎&nbsp;全家&amp;朋友</p>\n\n<script>alert(1)</script>一起來 <b>聽福音</b>',
-  startDate: '2026-12-24T11:00:00.000Z',
-  endDate: '2026-12-24T13:00:00.000Z',
+  startDate: '2026-12-23T16:00:00.000Z',
+  endDate: '2026-12-24T16:00:00.000Z',
   place: '台北靈糧堂',
   address: '台北市大安區和平東路二段 24 號',
   city: '台北市',
@@ -34,7 +37,8 @@ const POST = {
   lng: 121.5434,
   file: JSON.stringify(['a/poster.jpg', 'a/flyer.pdf']),
   ocname: '某某教會',
-  user: { name: '發布者' },
+  'user.name': '發布者',
+  'user.usersInfo.ocname': null,
   url: 'https://example.org/x'
 }
 
@@ -65,8 +69,8 @@ describe('SEO：活動 JSON-LD', function () {
     expect(ld['@context']).to.equal('https://schema.org')
     expect(ld['@type']).to.equal('Event')
     expect(ld.name).to.equal('聖誕佈道會')
-    expect(ld.startDate).to.equal('2026-12-24T11:00:00.000Z')
-    expect(ld.endDate).to.equal('2026-12-24T13:00:00.000Z')
+    expect(ld.startDate).to.equal('2026-12-24')   // 台北日期，不是 UTC 的 16:00
+    expect(ld.endDate).to.equal('2026-12-25')
     expect(ld.eventStatus).to.equal('https://schema.org/EventScheduled')
     expect(ld.eventAttendanceMode).to.equal('https://schema.org/OfflineEventAttendanceMode')
     expect(ld.location).to.deep.equal({
@@ -78,7 +82,17 @@ describe('SEO：活動 JSON-LD', function () {
     expect(ld.image).to.deep.equal([SITE_BASE + '/uploads/a/poster.jpg'])   // pdf 不算圖
     expect(ld.organizer).to.deep.equal({ '@type': 'Organization', name: '某某教會' })
     expect(ld.description).to.equal('歡迎 全家&朋友 一起來 聽福音')
-    expect(ld.url).to.equal(SITE_BASE + '/w/' + hashids.encode(42))
+    expect(ld.url).to.equal(SITE_BASE + '/w/' + HID)
+  })
+  it('日期：SQLite 格式（"2026-12-24 11:00:00.000 +00:00"）也解得出；台北已過午夜算隔天', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { startDate: '2026-12-24 11:00:00.000 +00:00', endDate: '2026-12-24 16:30:00.000 +00:00' }))
+    expect(ld.startDate).to.equal('2026-12-24')
+    expect(ld.endDate).to.equal('2026-12-25')
+  })
+  it('主辦單位：ocname → 發布者會員資料的 ocname → 發布者名稱（攤平欄位）', function () {
+    expect(eventJsonLd(Object.assign({}, POST, { ocname: null, 'user.usersInfo.ocname': '會員教會' })).organizer.name).to.equal('會員教會')
+    expect(eventJsonLd(Object.assign({}, POST, { ocname: null })).organizer.name).to.equal('發布者')
+    expect(eventJsonLd(Object.assign({}, POST, { ocname: null, 'user.name': null }))).to.not.have.property('organizer')
   })
   it('沒有主辦單位名稱 → 用發布者；沒有圖 → 站的預設圖', function () {
     const ld = eventJsonLd(Object.assign({}, POST, { ocname: null, file: null }))
@@ -112,12 +126,17 @@ describe('SEO：活動 JSON-LD', function () {
 })
 
 describe('SEO：pageSeo（appView 用）', function () {
-  const hid = hashids.encode(42)
+  const hid = HID
   it('活動頁、store 裡就是這則 → 自己的摘要、canonical、JSON-LD', function () {
     const seo = pageSeo('/w/' + hid, { post: { detail: POST } })
     expect(seo.canonical).to.equal(SITE_BASE + '/w/' + hid)
     expect(seo.description).to.equal('歡迎 全家&朋友 一起來 聽福音')
     expect(JSON.parse(seo.jsonLd).name).to.equal('聖誕佈道會')
+  })
+  it('store 留著別則活動（換頁時）→ 不拿別則的內容', function () {
+    const seo = pageSeo('/w/' + hashids.encode(43), { post: { detail: POST } })
+    expect(seo.description).to.equal(SITE_DESCRIPTION)
+    expect(seo.jsonLd).to.equal(null)
   })
   it('/w/cal 這種固定頁 → 全站描述、沒有 JSON-LD（就算 store 留著別則活動）', function () {
     const seo = pageSeo('/w/cal', { post: { detail: POST } })
@@ -126,7 +145,7 @@ describe('SEO：pageSeo（appView 用）', function () {
     expect(seo.jsonLd).to.equal(null)
   })
   it('找不到的活動（store 是空的）→ 全站預設', function () {
-    const seo = pageSeo('/w/' + hashids.encode(999), { post: { detail: {} } })
+    const seo = pageSeo('/w/' + hashids.encode(999), { post: { detail: { prop: 0 } } })
     expect(seo.description).to.equal(SITE_DESCRIPTION)
     expect(seo.jsonLd).to.equal(null)
   })
@@ -149,7 +168,8 @@ describe('SEO：index.html 樣板', function () {
 
 describe('SEO：sitemap.xml', function () {
   it('sitemapXml：固定頁＋活動頁、lastmod 只留日期、網址跳脫', function () {
-    const xml = sitemapXml([{ id: 7, updated_at: '2026-12-01T03:04:05.000Z' }])
+    // Postgres 的 BIGINT 是字串 "7"、SQLite 的時間是 "2026-12-01 03:04:05.000 +00:00"
+    const xml = sitemapXml([{ id: '7', updated_at: '2026-12-01 03:04:05.000 +00:00' }])
     STATIC_PATHS.forEach((p) => expect(xml).to.contain(`<loc>${canonicalUrl(p)}</loc>`))
     expect(xml).to.contain(`<url><loc>${SITE_BASE}/w/${hashids.encode(7)}</loc><lastmod>2026-12-01</lastmod></url>`)
     expect(xml).to.match(/^<\?xml version="1.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/)

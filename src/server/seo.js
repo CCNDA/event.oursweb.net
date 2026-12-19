@@ -34,14 +34,29 @@ export function canonicalUrl (pathname) {
   return SITE_BASE + p
 }
 
+// 資料庫的數字 id → 活動頁路徑（Postgres 的 BIGINT 會是字串 "123"，一律轉數字再編）
 export function postPath (id) {
-  return '/w/' + hashids.encode(id)
+  return '/w/' + hashids.encode(Number(id))
+}
+
+// 解日期：Date、ISO（Postgres／API）、"2026-12-24 11:00:00.000 +00:00"（SQLite）都收
+function parseDate (v) {
+  if (!v) return null
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v
+  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d(?:\.\d+)?)?) ?(Z|[+-]\d\d:?\d\d)?$/.exec(String(v).trim())
+  const d = new Date(m ? `${m[1]}T${m[2]}${m[3] || 'Z'}` : v)
+  return isNaN(d.getTime()) ? null : d
 }
 
 function isoDate (v) {
-  if (!v) return null
-  const d = new Date(v)
-  return isNaN(d.getTime()) ? null : d.toISOString()
+  const d = parseDate(v)
+  return d ? d.toISOString() : null
+}
+
+// 活動頁只顯示日期（沒有時間），資料庫存的是台北午夜 → JSON-LD 給台北的日期（2026-12-20），不給 UTC 時刻
+function taipeiDate (v) {
+  const d = parseDate(v)
+  return d ? new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10) : null
 }
 
 function isImage (name) {
@@ -66,11 +81,12 @@ function clean (obj) {
 }
 
 // 活動頁的 schema.org Event。必要欄位（name、startDate）缺就回 null，不輸出半套
+// post 是 /api/v1/posts/:hid 回的樣子：id 已經是編過的 hid 字串、發布者名稱是攤平的 'user.name'
 export function eventJsonLd (post) {
   if (!post || !post.id || !post.title) return null
-  const startDate = isoDate(post.startDate)
+  const startDate = taipeiDate(post.startDate)
   if (!startDate) return null
-  const url = canonicalUrl(postPath(post.id))
+  const url = canonicalUrl('/w/' + post.id)
 
   const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/${f}`)
   if (!images.length) images.push(`${SITE_BASE}/images/oursevents@2x.png`)
@@ -100,13 +116,14 @@ export function eventJsonLd (post) {
     mode = 'https://schema.org/OnlineEventAttendanceMode'
   }
 
-  const organizerName = post.ocname || (post.user && post.user.name)
+  const organizerName = post.ocname || post['user.usersInfo.ocname'] || post['user.name'] ||
+    (post.user && post.user.name)
   return clean({
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: post.title,
     startDate,
-    endDate: isoDate(post.endDate),
+    endDate: taipeiDate(post.endDate),
     eventStatus: 'https://schema.org/EventScheduled',
     eventAttendanceMode: mode,
     location,
@@ -151,8 +168,8 @@ export function pageSeo (pathname, state) {
   const detail = state && state.post && state.post.detail
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
   // 只在活動頁、而且 store 裡的活動就是網址這一則時用（/w/cal 等固定頁、找不到的活動照全站預設）
-  if (m && detail && detail.id && postPath(detail.id) === '/w/' + m[1]) {
-    out.canonical = canonicalUrl(postPath(detail.id))
+  if (m && detail && detail.id && String(detail.id) === m[1]) {
+    out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
