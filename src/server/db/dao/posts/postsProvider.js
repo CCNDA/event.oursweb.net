@@ -717,6 +717,19 @@ exports.loadAllPostId = function *() {
   })
 }
 
+// sitemap.xml 用：公開活動的 id 與最後修改時間（新的在前，最多 50000 則）
+exports.loadPublicForSitemap = function *() {
+  return yield Post.findAll({
+    attributes: ['id', 'updated_at'],
+    order: [[ 'updated_at', 'DESC' ]],
+    where: {
+      status: 0
+    },
+    limit: 50000,
+    raw: true
+  })
+}
+
 /* eslint-disable camelcase */
 exports.loadAllCid = function* () {
   return yield Post.aggregate('cid', 'DISTINCT', {
