@@ -94,6 +94,11 @@ describe('SEO：活動 JSON-LD', function () {
     expect(eventJsonLd(Object.assign({}, POST, { ocname: null })).organizer.name).to.equal('發布者')
     expect(eventJsonLd(Object.assign({}, POST, { ocname: null, 'user.name': null }))).to.not.have.property('organizer')
   })
+  it('圖片檔名有空白、中文、# ? → 編碼（保留子目錄斜線），# 不會被當錨點', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { file: JSON.stringify(['20261219/我的 海報#1?_1734567890.jpg']) }))
+    expect(ld.image).to.deep.equal([SITE_BASE + '/uploads/20261219/' + encodeURIComponent('我的 海報#1?_1734567890.jpg')])
+    expect(ld.image[0]).to.not.match(/[ #?]/)
+  })
   it('沒有主辦單位名稱 → 用發布者；沒有圖 → 站的預設圖', function () {
     const ld = eventJsonLd(Object.assign({}, POST, { ocname: null, file: null }))
     expect(ld.organizer.name).to.equal('發布者')

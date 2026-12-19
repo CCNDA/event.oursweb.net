@@ -88,7 +88,7 @@ export function eventJsonLd (post) {
   if (!startDate) return null
   const url = canonicalUrl('/w/' + post.id)
 
-  const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/${f}`)
+  const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/` + f.split('/').map(encodeURIComponent).join('/'))   // 檔名可能有空白、中文、# ?（小布 12/19）
   if (!images.length) images.push(`${SITE_BASE}/images/oursevents@2x.png`)
 
   const hasGeo = typeof post.lat === 'number' && typeof post.lng === 'number' &&
