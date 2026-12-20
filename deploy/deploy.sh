@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# event.oursweb.net（活動網）部署：從 GitHub 拉 master，備份 → build → pm2 一個一個換版，逐項自我證明
+# 用法（vm08，ubuntu）：cd /home/events && ./deploy/deploy.sh
+# 票：Asana 1221503519924735（比照書目網、為孩子禱告的 deploy/deploy.sh；熊叔叔 12/15 核准①）
+# 步驟照 NAS DD-code/event.oursweb.net/.history/DEPLOY-活動網部署步驟.md（12/2 起草、12/3、12/20 實跑過）
+#
+# 先知道（詳見部署步驟文件）：
+#   - 不能乾淨重裝套件：package.json 的相依、yarn.lock、vendor/ 有變就停，交人工（版號那一行不算）
+#   - build 用主機上 ~/.yarn/bin 的全域 babel、webpack；pm2 也在那裡；node 照 .nvmrc（nvm）
+#   - 🔴 不可以 pm2 reload events 一次全換：程式不送 ready、新程序約 57 秒才聽 port，一次全換會斷約 50 秒。
+#     這支一個一個 reload，每個固定等 90 秒（12/3、12/20 實測 57 秒才聽 port），確認新 pid online、重啟只加 1、站 200，才換下一個。
+#     cluster 模式 3000 port 是 pm2 主程序拿著，看不出哪個 worker 已經在聽，所以用固定等待，不用 ss 判斷
+#   - git pull 之後 src/ 立刻是新的（線上程式大多從 src 即時轉譯），所以 pull、build、換版要連著做完
+#   - 備份含 node_modules、lib、public/assets、兩個 webpack stats（不在 git；壞了沒別處拿）；不碰 storage/sessions.sqlite
+#   - 不碰資料庫（PostgreSQL 另有每日備份；schema 變更另外處理）
+#   - 不設 umask（umask-and-deploy-verify 教訓）
+#   - 不用 pgrep -f 找自己的程序（ssh bash -c 的命令列會比對到自己；12/19、12/20 都踩過）
+#
+# ★ 全部包在 main() 裡再呼叫，是刻意的，不要攤平（pull 會換掉腳本自己，見書目網 deploy.sh 註解）。
+#
+# 測試用環境變數：EV_ROOT（預設 /home/events）、EV_BASE（預設 http://127.0.0.1）、EV_HOST（預設 event.oursweb.net）、
+#                 EV_WAIT（每個程序 reload 後等幾秒，預設 90）、
+#                 EV_BACKUP_DIR（預設 ~/backup）、PM2_BIN（預設 ~/.yarn/bin/pm2）、EV_SKIP_NVM=1（測試機沒有 nvm 時）
+set -euo pipefail
+
+ROOT=""; BEFORE=""; MERGED=0; BACKUP=""; RELOADED=""
+on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$MERGED" = 1 ]; then
+    echo ""
+    echo "!! 正式目錄已經更新到新版之後失敗（exit $rc）。要回上一版（照部署步驟文件「退回」）："
+    echo "   cd $ROOT && git reset --hard ${BEFORE:0:12}"
+    [ -n "$BACKUP" ] && echo "   tar xzf $BACKUP -C $ROOT"
+    echo "   然後一個一個 reload（不要 pm2 reload events）：先看 pm2 ls 的 id，reload 一個、等它 online 且 3000 回應，再換下一個"
+    [ -n "$RELOADED" ] && echo "   （這次已經換過的程序 id：$RELOADED）"
+  fi
+  return "$rc"
+}
+trap on_exit EXIT
+
+main() {
+  ROOT="${EV_ROOT:-/home/events}"
+  local BASE="${EV_BASE:-http://127.0.0.1}"
+  local H="Host: ${EV_HOST:-event.oursweb.net}"
+  local WAIT="${EV_WAIT:-90}"
+  local BDIR="${EV_BACKUP_DIR:-$HOME/backup}"
+  local PM2="${PM2_BIN:-$HOME/.yarn/bin/pm2}"
+  local fail=0
+  cd "$ROOT"
+  export PATH="$HOME/.yarn/bin:$PATH"   # babel、webpack、pm2（12/9：沒加 make js 報 babel: No such file）
+  if [ "${EV_SKIP_NVM:-0}" != 1 ]; then
+    # shellcheck disable=SC1091
+    source "$HOME/.nvm/nvm.sh" >/dev/null
+    nvm use >/dev/null                  # 照 .nvmrc；非互動 ssh 不 source 的話 pm2 會報 node: No such file（12/9）
+  fi
+
+  code() { curl -s -o /dev/null -m 20 -w "%{http_code}" -H "$H" "${BASE}$1" || true; }
+  check_ok() { # $1=路徑 $2=允許的碼（| 分隔） $3=說明
+    local c; c="$(code "$1")"
+    if [[ "|$2|" == *"|$c|"* ]]; then printf 'OK   %-24s -> %s  %s\n' "$1" "$c" "$3"
+    else printf '!!   %-24s -> %s（期望 %s）  %s\n' "$1" "$c" "$2" "$3"; fail=1; fi
+  }
+  check_blocked() {
+    local c; c="$(code "$1")"
+    case "$c" in
+      2??|3??) printf '!!   %-24s -> %s 被服務到了！  %s\n' "$1" "$c" "$2"; fail=1 ;;
+      *)       printf 'OK   %-24s -> %s 已擋下  %s\n' "$1" "$c" "$2" ;;
+    esac
+  }
+  # pm2 jlist → 「id 狀態 重啟次數」，只列 events
+  pm2_rows() { "$PM2" jlist 2>/dev/null | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s))
+      if(p.name==="events")console.log(p.pm_id,p.pm2_env.status,p.pm2_env.restart_time,p.pid)})'; }
+
+  echo "===== 部署前狀態 ====="
+  BEFORE="$(git rev-parse HEAD)"
+  echo "HEAD    = ${BEFORE:0:7}  VERSION = $(cat VERSION 2>/dev/null || echo 無)  node $(node -v)"
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "!! 主機工作區有未提交的修改，停止部署："; git status --short --untracked-files=no; exit 1
+  fi
+
+  echo ""
+  echo "===== 必要的本機檔案（pull 不會帶來）====="
+  local missing=0 f
+  for f in config/production.json node_modules storage/sessions.sqlite "$PM2"; do
+    if [ -e "$f" ]; then echo "OK   $f"; else echo "缺少 $f"; missing=1; fi
+  done
+  command -v babel >/dev/null && command -v webpack >/dev/null || { echo "缺少全域 babel／webpack（~/.yarn/bin）"; missing=1; }
+  [ "$missing" -eq 0 ] || { echo "!! 缺檔，停止"; exit 1; }
+
+  echo ""
+  echo "===== pm2 目前 ====="
+  local rows; rows="$(pm2_rows)"
+  echo "$rows"
+  # 只換 online 的（stopped／errored 的不碰，免得 merge 之後才因為它換不起來而停；小布 12/20 審）
+  rows="$(echo "$rows" | awk '$2=="online"')"
+  local n_online; n_online="$(echo "$rows" | grep -c . || true)"
+  if [ "$n_online" -lt 2 ]; then
+    echo "!! events 線上程序少於 2 個（$n_online），一個一個換會斷線，停止（先查 pm2）"; exit 1
+  fi
+
+  echo ""
+  echo "===== git fetch ====="
+  git fetch origin master
+  local AFTER; AFTER="$(git rev-parse FETCH_HEAD)"
+  if [ "$BEFORE" = "$AFTER" ]; then
+    echo "(沒有新 commit，只做線上抽查)"
+  else
+    if ! git merge-base --is-ancestor "$BEFORE" "$AFTER"; then
+      echo "!! 主機 HEAD 不在 origin/master 歷史裡（不能 fast-forward），停止"; exit 1
+    fi
+    echo "新 commit："; git log --oneline "$BEFORE..$AFTER"
+    echo ""; git diff --stat "$BEFORE" "$AFTER" | tail -15
+
+    # 相依有變就停：yarn.lock、vendor/ 任何變動；package.json 除了 "version" 那一行以外的變動
+    local deps
+    deps="$(git diff --name-only "$BEFORE" "$AFTER" -- yarn.lock vendor/ || true)"
+    if git diff "$BEFORE" "$AFTER" -- package.json | grep -E '^[-+][^-+]' | grep -vqE '^[-+][[:space:]]*"version":'; then
+      deps="$deps package.json"
+    fi
+    if [ -n "${deps// /}" ]; then
+      echo "!! 相依套件有變（$deps），這支不處理（正式機不能乾淨重裝，見部署步驟第 1 個坑、3-1），停止。正式目錄沒有動。"
+      exit 1
+    fi
+
+    echo ""
+    echo "===== 備份 build 產出與套件（正式目錄還沒動）====="
+    mkdir -p "$BDIR"
+    BACKUP="$BDIR/events-code-$(date +%Y%m%d-%H%M%S).tgz"
+    nice -n 19 tar czf "$BACKUP" -C "$ROOT" lib public/assets node_modules \
+      storage/webpack-stats.json storage/webpack-admin-stats.json
+    ls -l "$BACKUP"
+    echo "舊版 $BEFORE"
+
+    echo ""
+    echo "===== 更新正式目錄＋build（連著做，中間不要停）====="
+    git merge --ff-only "$AFTER"
+    MERGED=1
+    make build > "$ROOT/storage/deploy-build.log" 2>&1 || { echo "!! make build 失敗（log：storage/deploy-build.log 最後幾行如下）。src 已經是新版（線上程式從 src 即時轉譯，舊程序可能已讀到新 src），請立刻照下面退回"; tail -20 "$ROOT/storage/deploy-build.log"; exit 1; }
+    echo "build OK（log：storage/deploy-build.log）"
+
+    echo ""
+    echo "===== pm2 一個一個換版 ====="
+    local id st rc pid new_st new_rc new_pid c
+    while read -r id st rc pid; do
+      [ -z "$id" ] && continue
+      echo "-- reload $id（換前 $st、重啟 $rc 次、pid $pid），等 ${WAIT} 秒"
+      "$PM2" reload "$id" </dev/null >/dev/null   # </dev/null：pm2 讀了 stdin 會吃掉迴圈剩下的列，第二個就不換（小布 12/20 審）
+      RELOADED="$RELOADED $id"
+      sleep "$WAIT"
+      new_st=""; new_rc=0; new_pid=""
+      read -r new_st new_rc new_pid < <(pm2_rows | awk -v i="$id" '$1==i{print $2, $3, $4}') || true
+      c="$(code /)"
+      if [ "$new_st" != online ] || [ "$new_pid" = "$pid" ] || [ "$new_rc" -ne $((rc + 1)) ] || [ "$c" != 200 ]; then
+        echo "!! 程序 $id 換版後不對（狀態 ${new_st:-?}、重啟 $new_rc 次〔換前 $rc〕、pid ${new_pid:-?}〔換前 $pid〕、站 $c），停止"; exit 1
+      fi
+      echo "   OK：online、重啟 $new_rc 次、pid $new_pid、站 200"
+    done <<< "$rows"
+    local n_done; n_done="$(echo $RELOADED | wc -w)"
+    if [ "$n_done" -ne "$n_online" ]; then
+      echo "!! 應換 $n_online 個程序，實際只換了 $n_done 個（$RELOADED），停止；請看 pm2 ls、照退回處理"; exit 1
+    fi
+  fi
+  echo "HEAD    : ${BEFORE:0:7} -> $(git rev-parse --short HEAD)  VERSION = $(cat VERSION)"
+
+  echo ""
+  echo "===== 線上抽查 ====="
+  check_ok      "/"                    "200"  "首頁"
+  check_ok      "/api/v1/posts"        "200"  "API＋資料庫"
+  check_ok      "/sitemap.xml"         "200"  "網站地圖"
+  check_ok      "/robots.txt"          "200"  "robots"
+  check_blocked "/.git/config"                "版控目錄"
+  check_blocked "/config/production.json"     "設定（含資料庫帳密）"
+  check_blocked "/storage/sessions.sqlite"    "登入狀態"
+  check_blocked "/r2.env"                     "R2 金鑰"
+  check_blocked "/.env"                       "環境變數"
+  check_blocked "/storage/deploy-build.log"   "這支產生的 build log"
+
+  echo ""
+  echo "===== pm2 錯誤 log（換版後新增，排除已知的 favicon、deprecation）====="
+  local errs
+  errs="$("$PM2" logs events --err --lines 40 --nostream 2>/dev/null | grep -v -E 'favicon|DeprecationWarning|trace-deprecation|^\s*$|\.log last' || true)"
+  if [ -n "$errs" ]; then echo "$errs" | tail -15; echo "（上面有沒有換版後的新錯誤請人看一眼）"; else echo "沒有"; fi
+
+  if [ "$fail" -ne 0 ]; then
+    echo ""; echo "!! 抽查有失敗項"; exit 1
+  fi
+  echo ""
+  echo "===== 部署完成 ====="
+  if [ -n "$BACKUP" ]; then echo "備份：$BACKUP（留著，確認沒問題再清）"; fi   # 不能寫成 [ ] && ：沒備份時會讓整支回 1（測試 T1 抓到）
+}
+
+main "$@"
