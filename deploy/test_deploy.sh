@@ -37,6 +37,7 @@ W="$(dirname "$0")"; F="$W/pm2.json"
 case "$1" in
   jlist) cat "$F" ;;
   reload) echo "$2" >> "$W/reload_calls"
+          [ -e "$W/pm2_eat_stdin" ] && cat >/dev/null   # 模擬真的 pm2 讀走 stdin
           python3 - "$F" "$2" "$W" <<'PY'
 import json, sys, os, random
 f, i, w = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -61,13 +62,15 @@ SH
 for t in babel webpack; do printf '#!/bin/sh\nexit 0\n' > "$W/bin/$t"; done
 chmod +x "$W/bin/"*
 
-reset_pm2() { # $1=第二個程序狀態
+reset_pm2() { # $1=第二個程序狀態 $2=有值時多一個 id 3 的 events（狀態用 $2）
+  local extra=""
+  [ -n "${2:-}" ] && extra=",{\"pm_id\":3,\"name\":\"events\",\"pid\":333,\"pm2_env\":{\"status\":\"$2\",\"restart_time\":0}}"
   cat > "$W/pm2.json" <<JS
 [{"pm_id":0,"name":"pm2-logrotate","pid":1,"pm2_env":{"status":"online","restart_time":0}},
  {"pm_id":1,"name":"events","pid":111,"pm2_env":{"status":"online","restart_time":3}},
- {"pm_id":2,"name":"events","pid":222,"pm2_env":{"status":"${1:-online}","restart_time":5}}]
+ {"pm_id":2,"name":"events","pid":222,"pm2_env":{"status":"${1:-online}","restart_time":5}}$extra]
 JS
-  rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down"
+  rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down" "$W/pm2_eat_stdin"
 }
 
 setup_repo() {
@@ -146,6 +149,18 @@ echo "== T9 主機工作區有修改：停"
 setup_repo; reset_pm2; echo x >> "$W/live/src/a.js"; push_change "code" 'echo g > src/a.js'
 rc=$(run)
 [ "$rc" != 0 ] && grep -q "未提交的修改" "$W/out.txt" && [ ! -e "$W/reload_calls" ] && ok T9 || { bad T9; cat "$W/out.txt"; }
+
+echo "== T10 pm2 reload 會讀 stdin：兩個都還是要換到（小布 12/20 審）"
+setup_repo; reset_pm2; push_change "code" 'echo h > src/a.js'; touch "$W/pm2_eat_stdin"
+rc=$(run)
+calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
+[ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T10 || { bad T10; cat "$W/out.txt"; }
+
+echo "== T11 3 個程序其中 1 個 stopped：只換 online 的 2 個、成功"
+setup_repo; reset_pm2 online stopped; push_change "code" 'echo i > src/a.js'
+rc=$(run)
+calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
+[ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T11 || { bad T11; cat "$W/out.txt"; }
 
 echo ""
 echo "結果：PASS $pass、FAIL $failn"

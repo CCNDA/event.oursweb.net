@@ -92,7 +92,9 @@ main() {
   echo "===== pm2 目前 ====="
   local rows; rows="$(pm2_rows)"
   echo "$rows"
-  local n_online; n_online="$(echo "$rows" | awk '$2=="online"' | wc -l)"
+  # 只換 online 的（stopped／errored 的不碰，免得 merge 之後才因為它換不起來而停；小布 12/20 審）
+  rows="$(echo "$rows" | awk '$2=="online"')"
+  local n_online; n_online="$(echo "$rows" | grep -c . || true)"
   if [ "$n_online" -lt 2 ]; then
     echo "!! events 線上程序少於 2 個（$n_online），一個一個換會斷線，停止（先查 pm2）"; exit 1
   fi
@@ -134,7 +136,7 @@ main() {
     echo "===== 更新正式目錄＋build（連著做，中間不要停）====="
     git merge --ff-only "$AFTER"
     MERGED=1
-    make build > "$ROOT/storage/deploy-build.log" 2>&1 || { echo "!! make build 失敗（log：storage/deploy-build.log 最後幾行如下），線上程序還在跑舊的，請立刻照下面退回"; tail -20 "$ROOT/storage/deploy-build.log"; exit 1; }
+    make build > "$ROOT/storage/deploy-build.log" 2>&1 || { echo "!! make build 失敗（log：storage/deploy-build.log 最後幾行如下）。src 已經是新版（線上程式從 src 即時轉譯，舊程序可能已讀到新 src），請立刻照下面退回"; tail -20 "$ROOT/storage/deploy-build.log"; exit 1; }
     echo "build OK（log：storage/deploy-build.log）"
 
     echo ""
@@ -143,7 +145,7 @@ main() {
     while read -r id st rc pid; do
       [ -z "$id" ] && continue
       echo "-- reload $id（換前 $st、重啟 $rc 次、pid $pid），等 ${WAIT} 秒"
-      "$PM2" reload "$id" >/dev/null
+      "$PM2" reload "$id" </dev/null >/dev/null   # </dev/null：pm2 讀了 stdin 會吃掉迴圈剩下的列，第二個就不換（小布 12/20 審）
       RELOADED="$RELOADED $id"
       sleep "$WAIT"
       new_st=""; new_rc=0; new_pid=""
@@ -154,6 +156,10 @@ main() {
       fi
       echo "   OK：online、重啟 $new_rc 次、pid $new_pid、站 200"
     done <<< "$rows"
+    local n_done; n_done="$(echo $RELOADED | wc -w)"
+    if [ "$n_done" -ne "$n_online" ]; then
+      echo "!! 應換 $n_online 個程序，實際只換了 $n_done 個（$RELOADED），停止；請看 pm2 ls、照退回處理"; exit 1
+    fi
   fi
   echo "HEAD    : ${BEFORE:0:7} -> $(git rev-parse --short HEAD)  VERSION = $(cat VERSION)"
 
@@ -167,6 +173,8 @@ main() {
   check_blocked "/config/production.json"     "設定（含資料庫帳密）"
   check_blocked "/storage/sessions.sqlite"    "登入狀態"
   check_blocked "/r2.env"                     "R2 金鑰"
+  check_blocked "/.env"                       "環境變數"
+  check_blocked "/storage/deploy-build.log"   "這支產生的 build log"
 
   echo ""
   echo "===== pm2 錯誤 log（換版後新增，排除已知的 favicon、deprecation）====="
