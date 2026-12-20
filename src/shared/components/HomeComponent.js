@@ -7,6 +7,11 @@ import { originLocaleName } from 'shared/utils/locale-utils'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
 import CpropList from './CpropList'
 
+const SR_ONLY = {
+  position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
+  overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0
+}
+
 export default class HomeComponent extends Component {
 
   static propTypes = {
@@ -64,6 +69,8 @@ export default class HomeComponent extends Component {
 
     return (
       <main className="ui has-header two column grid container">
+        {/* 首頁 h1：搜尋引擎與螢幕報讀用，畫面上不顯示（版面照舊；Asana 1221670809534644） */}
+        <h1 style={SR_ONLY}>活動訊息佈告：基督教活動訊息、行事曆與地圖</h1>
         <div className="sixteen wide tablet twelve wide computer column">
           <div className="ui grid center aligned container">
             <div className="tablet computer only row">

@@ -19,6 +19,8 @@ import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import { siteVersion } from 'src/server/version'
+import { pageSeo, sitemapXml } from 'src/server/seo'
+import { loadPublicForSitemap } from 'src/server/db/dao/posts/postsProvider'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
 
@@ -33,20 +35,30 @@ function stat(file) {
   }
 }
 
+// sitemap.xml 每次從資料庫產、存一小時（原本要人手動打 /sitemap/:key 才會產檔，正式站一直 404）
+const SITEMAP_TTL = 60 * 60 * 1000
+let sitemapCache = { xml: null, at: 0 }
+export function resetSitemapCache () { sitemapCache = { xml: null, at: 0 } }
+
 export default function(app) {
   app.use(
-    route.get('/sitemap.xml', function*(ctx, next) {
-      try {
-        const location = './sitemap.xml'
-        const fstat = yield stat(location)
-        if (fstat.isFile()) {
-          this.type = path.extname(location)
-          this.body = fs.createReadStream(location)
+    route.get('/sitemap.xml', function*() {
+      if (!sitemapCache.xml || Date.now() - sitemapCache.at > SITEMAP_TTL) {
+        try {
+          const posts = yield loadPublicForSitemap()
+          sitemapCache = { xml: sitemapXml(posts), at: Date.now() }
+        } catch (err) {
+          // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
+          if (!sitemapCache.xml) {
+            this.status = 503
+            this.body = 'sitemap unavailable'
+            return
+          }
         }
-      } catch (err) {
-        this.status = 404
-        this.body = '404'
       }
+      this.type = 'application/xml; charset=utf-8'
+      this.set('Cache-Control', 'public, max-age=3600')
+      this.body = sitemapCache.xml
     })
   )
 
@@ -181,7 +193,10 @@ export default function(app) {
       pageUrl = this.href.replace(/^http/, 'https')
       pageUrl = location.pathname === '/sync/token' ? siteUrl : pageUrl
 
+      const seo = pageSeo(location.pathname, store.getState())
+
       this.body = nunjucks.render('index.html', {
+        seo,
         appString,
         assets,
         siteUrl,
