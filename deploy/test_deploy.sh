@@ -24,7 +24,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code = 404
         self.send_response(code); self.end_headers(); self.wfile.write(b"x")
     def log_message(self, *a): pass
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
 PORT=$((20000 + RANDOM % 20000))
 python3 "$W/srv.py" "$PORT" "$W" & SRV=$!
@@ -45,6 +45,7 @@ d = json.load(open(f))
 for p in d:
     if p["pm_id"] == i:
         p["pm2_env"]["restart_time"] += 1; p["pid"] = random.randint(10000, 99999)
+        open(w + "/new_pids", "a").write("%d\n" % p["pid"])
         if os.path.exists(w + "/pm2_fail_reload"): p["pm2_env"]["status"] = "errored"
 json.dump(d, open(f, "w"))
 PY
@@ -59,6 +60,24 @@ cat > "$W/bin/make" <<'SH'
 [ -e "$MAKE_FAIL" ] && { echo "boom"; exit 2; }
 mkdir -p lib public/assets; echo built > lib/built.js; echo ok
 SH
+# 假 ss：列出 pm2.json 裡 online 的 events 程序「在接連線」。
+#   $W/new_not_serving 存在：reload 出來的新 pid 不接連線（新程序 online 但還沒聽 port；大沈反例 2）
+#   $W/drop_after 存在：第 3 次以後（＝換第二個之前）新 pid 不接連線（換好的那個後來掛了）
+cat > "$W/bin/ss" <<'SH'
+#!/usr/bin/env bash
+W="$(dirname "$(dirname "$0")")"
+echo x >> "$W/ss_calls"
+python3 - "$W" "$(wc -l < "$W/ss_calls")" <<'PY'
+import json, sys, os
+w, n = sys.argv[1], int(sys.argv[2])
+new = set(open(w + "/new_pids").read().split()) if os.path.exists(w + "/new_pids") else set()
+hide = os.path.exists(w + "/new_not_serving") or (os.path.exists(w + "/drop_after") and n >= 3)
+for p in json.load(open(w + "/pm2.json")):
+    if p["name"] != "events" or p["pm2_env"]["status"] != "online": continue
+    if hide and str(p["pid"]) in new: continue
+    print('0 0 127.0.0.1:3000 127.0.0.1:5%d users:(("node",pid=%d,fd=20))' % (p["pm_id"], p["pid"]))
+PY
+SH
 for t in babel webpack; do printf '#!/bin/sh\nexit 0\n' > "$W/bin/$t"; done
 chmod +x "$W/bin/"*
 
@@ -70,7 +89,8 @@ reset_pm2() { # $1=第二個程序狀態 $2=有值時多一個 id 3 的 events�
  {"pm_id":1,"name":"events","pid":111,"pm2_env":{"status":"online","restart_time":3}},
  {"pm_id":2,"name":"events","pid":222,"pm2_env":{"status":"${1:-online}","restart_time":5}}$extra]
 JS
-  rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down" "$W/pm2_eat_stdin"
+  rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down" "$W/pm2_eat_stdin" \
+        "$W/ss_calls" "$W/new_pids" "$W/new_not_serving" "$W/drop_after"
 }
 
 setup_repo() {
@@ -92,7 +112,7 @@ push_change() { # $1=描述 $2=要跑的指令（在 seed 裡）
 }
 run() {
   ( cd "$W/live" && HOME="$W/home" PATH="$W/bin:$PATH" EV_ROOT="$W/live" EV_BASE="http://127.0.0.1:$PORT" \
-    EV_WAIT=0 EV_BACKUP_DIR="$W/backup" PM2_BIN="$W/pm2" EV_SKIP_NVM=1 MAKE_FAIL="$W/make_fail" \
+    EV_WAIT=0 EV_TRIES=2 EV_STEP=0 EV_APP_PORT="$PORT" SS_BIN="$W/bin/ss" EV_BACKUP_DIR="$W/backup" PM2_BIN="$W/pm2" EV_SKIP_NVM=1 MAKE_FAIL="$W/make_fail" \
     bash "$SCRIPT" ) > "$W/out.txt" 2>&1
   echo $?
 }
@@ -123,21 +143,37 @@ setup_repo; reset_pm2; before="$(head_of)"; push_change "dep" 'sed -i "s/1.0.0/2
 rc=$(run)
 [ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "package.json" "$W/out.txt" && ok T4 || { bad T4; cat "$W/out.txt"; }
 
-echo "== T5 build 失敗：exit 非 0、沒 reload、印出退回指令（含 tar）"
-setup_repo; reset_pm2; push_change "code" 'echo c > src/a.js'; touch "$W/make_fail"
+# 照 deploy.sh 印出的那一行真的跑退回（不只看有沒有印字；大沈 12/21）
+do_restore() {
+  local line; line="$(grep -E '^   bash .*restore\.sh ' "$W/out.txt" | tail -1)"
+  [ -n "$line" ] || { echo "(沒印退回指令)"; return 1; }
+  ( cd / && eval "$line" ) > "$W/restore_out.txt" 2>&1 || { cat "$W/restore_out.txt"; return 1; }
+}
+# 退回後要跟部署前一樣：HEAD 是舊版、舊的 build 產出在、session 沒被動
+restored_ok() { # $1=舊 HEAD
+  [ "$(head_of)" = "$1" ] && [ -z "$(git -C "$W/live" status --porcelain --untracked-files=no)" ] \
+    && [ "$(cat "$W/live/lib/old.js")" = old ] && [ "$(cat "$W/live/storage/sessions.sqlite")" = db ] \
+    && [ -d "$W/live/node_modules/x" ] && [ -d "$W/live/public/assets" ] && [ "$(cat "$W/live/storage/webpack-stats.json")" = s ]
+}
+
+echo "== T5 build 失敗：exit 非 0、沒 reload、印出的退回指令真的跑得回去（新版新增的 git 檔也拿掉）"
+setup_repo; reset_pm2; before="$(head_of)"; push_change "code" 'echo c > src/a.js; echo n > src/new.js'; touch "$W/make_fail"
 rc=$(run); rm -f "$W/make_fail"
-[ "$rc" != 0 ] && [ ! -e "$W/reload_calls" ] && grep -q "git reset --hard" "$W/out.txt" && grep -q "tar xzf" "$W/out.txt" && ok T5 || { bad T5; cat "$W/out.txt"; }
+[ "$rc" != 0 ] && [ ! -e "$W/reload_calls" ] && do_restore && restored_ok "$before" && [ ! -e "$W/live/src/new.js" ] \
+  && ok T5 || { bad T5; cat "$W/out.txt"; }
 
 echo "== T6 只有一個程序 online：不動、停"
 setup_repo; reset_pm2 stopped; before="$(head_of)"; push_change "code" 'echo d > src/a.js'
 rc=$(run)
 [ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "少於 2 個" "$W/out.txt" && ok T6 || { bad T6; cat "$W/out.txt"; }
 
-echo "== T7 第一個程序 reload 後壞掉：停在第一個、不換第二個、印退回"
-setup_repo; reset_pm2; push_change "code" 'echo e > src/a.js'; touch "$W/pm2_fail_reload"
+echo "== T7 第一個程序 reload 後壞掉：停在第一個、不換第二個；退回後 build 新增的 lib/built.js 不留（大沈反例 3）"
+setup_repo; reset_pm2; before="$(head_of)"; push_change "code" 'echo e > src/a.js'; touch "$W/pm2_fail_reload"
 rc=$(run)
 calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
-[ "$rc" != 0 ] && [ "$calls" = "1 " ] && grep -q "換版後不對" "$W/out.txt" && grep -q "已經換過的程序 id： 1" "$W/out.txt" && ok T7 || { bad T7; cat "$W/out.txt"; }
+[ "$rc" != 0 ] && [ "$calls" = "1 " ] && grep -q "換版後不對" "$W/out.txt" && grep -q "已經換過的程序 id： 1" "$W/out.txt" \
+  && [ -e "$W/live/lib/built.js" ] && do_restore && restored_ok "$before" && [ ! -e "$W/live/lib/built.js" ] \
+  && ls "$W/live"/.replaced-*/lib/built.js >/dev/null 2>&1 && ok T7 || { bad T7; cat "$W/out.txt"; cat "$W/restore_out.txt" 2>/dev/null; }
 
 echo "== T8 換完站回 502：停在第一個"
 setup_repo; reset_pm2; push_change "code" 'echo f > src/a.js'; touch "$W/site_down"
@@ -161,6 +197,54 @@ setup_repo; reset_pm2 online stopped; push_change "code" 'echo i > src/a.js'
 rc=$(run)
 calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
 [ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T11 || { bad T11; cat "$W/out.txt"; }
+
+echo "== T12 大沈反例 1：package.json 單行，version 與相依同一行一起改：停"
+setup_repo; reset_pm2; before="$(head_of)"
+push_change "oneline" 'printf "{\"name\":\"events\",\"version\":\"1.3.4\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+git -C "$W/live" pull -q origin master; before="$(head_of)"
+push_change "dep" 'printf "{\"name\":\"events\",\"version\":\"1.3.5\",\"dependencies\":{\"koa\":\"2.0.0\"}}\n" > package.json'
+rc=$(run)
+[ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "相依套件有變" "$W/out.txt" && [ ! -e "$W/reload_calls" ] && ok T12 || { bad T12; cat "$W/out.txt"; }
+
+echo "== T13 單行 package.json 只改頂層 version：照常部署"
+setup_repo; reset_pm2
+push_change "oneline" 'printf "{\"name\":\"events\",\"version\":\"1.3.4\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+git -C "$W/live" pull -q origin master
+push_change "ver" 'printf "{\"name\":\"events\",\"version\":\"1.3.5\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+rc=$(run)
+calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
+[ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T13 || { bad T13; cat "$W/out.txt"; }
+
+echo "== T14 相依物件裡的 version 欄位有變（不是頂層）：停"
+setup_repo; reset_pm2; before="$(head_of)"
+push_change "nested" 'sed -i "s/\"koa\": \"1.0.0\"/\"koa\": {\"version\": \"2.0.0\"}/" package.json'
+rc=$(run)
+[ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "相依套件有變" "$W/out.txt" && ok T14 || { bad T14; cat "$W/out.txt"; }
+
+echo "== T15 新版 package.json 不是合法 JSON：停、正式目錄沒動"
+setup_repo; reset_pm2; before="$(head_of)"; push_change "broken" 'echo "{ broken" > package.json'
+rc=$(run)
+[ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "解析失敗" "$W/out.txt" && [ ! -e "$W/reload_calls" ] && ok T15 || { bad T15; cat "$W/out.txt"; }
+
+echo "== T16 大沈反例 2：新程序 online、pid 換、重啟 +1、站 200（舊的回），但新 pid 沒接連線：停在第一個"
+setup_repo; reset_pm2; push_change "code" 'echo j > src/a.js'; touch "$W/new_not_serving"
+rc=$(run)
+calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
+[ "$rc" != 0 ] && [ "$calls" = "1 " ] && grep -q "換版後不對" "$W/out.txt" && ok T16 || { bad T16; cat "$W/out.txt"; }
+
+echo "== T17 第一個換好、換第二個之前它不接連線了：不換第二個"
+setup_repo; reset_pm2; push_change "code" 'echo k > src/a.js'; touch "$W/drop_after"
+rc=$(run)
+calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
+[ "$rc" != 0 ] && [ "$calls" = "1 " ] && grep -q "換 2 之前" "$W/out.txt" && ok T17 || { bad T17; cat "$W/out.txt"; }
+
+echo "== T18 退回：備份清單被改過（檔案對不上）就不動正式目錄"
+setup_repo; reset_pm2; push_change "code" 'echo l > src/a.js'; touch "$W/pm2_fail_reload"
+rc=$(run); after_head="$(head_of)"
+echo "lib/ghost.js" >> "$(ls "$W"/backup/*.tgz.meta)"
+do_restore; rr=$?
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ -e "$W/live/lib/built.js" ] && grep -q "備份裡沒有 lib/ghost.js" "$W/restore_out.txt" \
+  && ok T18 || { bad T18; cat "$W/restore_out.txt"; }
 
 echo ""
 echo "結果：PASS $pass、FAIL $failn"
