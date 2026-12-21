@@ -60,23 +60,40 @@ cat > "$W/bin/make" <<'SH'
 [ -e "$MAKE_FAIL" ] && { echo "boom"; exit 2; }
 mkdir -p lib public/assets; echo built > lib/built.js; echo ok
 SH
-# 假 ss：列出 pm2.json 裡 online 的 events 程序「在接連線」。
+# 假 ss：deploy.sh 的 serving_pids 先用 ss 查「dport＝app port」找自己探測連線的本機埠（這裡直接交給真的 ss，
+# 探測連線是真的連到假網站），再查「sport＝app port」看服務端那頭每條連線是哪個 pid（這裡用假的：
+# 把真的探測連線輪流分給 pm2.json 裡 online 的 events 程序，跟 pm2 cluster 輪流分配一樣）。
 #   $W/new_not_serving 存在：reload 出來的新 pid 不接連線（新程序 online 但還沒聽 port；大沈反例 2）
 #   $W/drop_after 存在：第 3 次以後（＝換第二個之前）新 pid 不接連線（換好的那個後來掛了）
+#   $W/stale_222 存在：pid 222 不接新連線，但還留著一條舊連線（對端埠 49000；大沈 12/22 反例）
+#   $W/no_pid 存在：服務端那頭 ss 看不到 pid（權限不夠之類；大沈 12/22：看不到就不能算數）
+command -v ss > "$W/real_ss" || { echo "測試需要 ss"; exit 2; }
+cat > "$W/fake_ss.py" <<'PY'
+import json, sys, os, subprocess
+w, n, port, real = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+f = lambda x: os.path.exists(w + "/" + x)
+new = set(open(w + "/new_pids").read().split()) if f("new_pids") else set()
+hide = f("new_not_serving") or (f("drop_after") and n >= 3)
+pids = [p["pid"] for p in json.load(open(w + "/pm2.json"))
+        if p["name"] == "events" and p["pm2_env"]["status"] == "online"
+        and not (hide and str(p["pid"]) in new) and not (f("stale_222") and p["pid"] == 222)]
+out = subprocess.run([real, "-Htn", "state", "established", "( dport = :%s )" % port],
+                     capture_output=True, text=True).stdout
+clients = sorted(l.split()[2].rsplit(":", 1)[1] for l in out.splitlines() if l.strip())
+for i, c in enumerate(clients):
+    if not pids: break
+    users = "" if f("no_pid") else ' users:(("node",pid=%d,fd=20))' % pids[i % len(pids)]
+    print("0 0 127.0.0.1:%s 127.0.0.1:%s%s" % (port, c, users))
+if f("stale_222"):
+    print('0 0 127.0.0.1:%s 127.0.0.1:49000 users:(("node",pid=222,fd=21))' % port)
+PY
 cat > "$W/bin/ss" <<'SH'
 #!/usr/bin/env bash
 W="$(dirname "$(dirname "$0")")"
+case "$*" in *dport*) exec "$(cat "$W/real_ss")" "$@" ;; esac
 echo x >> "$W/ss_calls"
-python3 - "$W" "$(wc -l < "$W/ss_calls")" <<'PY'
-import json, sys, os
-w, n = sys.argv[1], int(sys.argv[2])
-new = set(open(w + "/new_pids").read().split()) if os.path.exists(w + "/new_pids") else set()
-hide = os.path.exists(w + "/new_not_serving") or (os.path.exists(w + "/drop_after") and n >= 3)
-for p in json.load(open(w + "/pm2.json")):
-    if p["name"] != "events" or p["pm2_env"]["status"] != "online": continue
-    if hide and str(p["pid"]) in new: continue
-    print('0 0 127.0.0.1:3000 127.0.0.1:5%d users:(("node",pid=%d,fd=20))' % (p["pm_id"], p["pid"]))
-PY
+port="$(grep -o 'sport = :[0-9]*' <<< "$*" | grep -o '[0-9]*$')"
+python3 "$W/fake_ss.py" "$W" "$(wc -l < "$W/ss_calls")" "$port" "$(cat "$W/real_ss")"
 SH
 for t in babel webpack; do printf '#!/bin/sh\nexit 0\n' > "$W/bin/$t"; done
 chmod +x "$W/bin/"*
@@ -90,7 +107,7 @@ reset_pm2() { # $1=第二個程序狀態 $2=有值時多一個 id 3 的 events�
  {"pm_id":2,"name":"events","pid":222,"pm2_env":{"status":"${1:-online}","restart_time":5}}$extra]
 JS
   rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down" "$W/pm2_eat_stdin" \
-        "$W/ss_calls" "$W/new_pids" "$W/new_not_serving" "$W/drop_after"
+        "$W/ss_calls" "$W/new_pids" "$W/new_not_serving" "$W/drop_after" "$W/stale_222" "$W/no_pid"
 }
 
 setup_repo() {
@@ -238,13 +255,55 @@ rc=$(run)
 calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
 [ "$rc" != 0 ] && [ "$calls" = "1 " ] && grep -q "換 2 之前" "$W/out.txt" && ok T17 || { bad T17; cat "$W/out.txt"; }
 
-echo "== T18 退回：備份清單被改過（檔案對不上）就不動正式目錄"
+echo "== T18 退回：備份清單多一項（不是固定五項）就在動任何東西之前停"
 setup_repo; reset_pm2; push_change "code" 'echo l > src/a.js'; touch "$W/pm2_fail_reload"
 rc=$(run); after_head="$(head_of)"
 echo "lib/ghost.js" >> "$(ls "$W"/backup/*.tgz.meta)"
 do_restore; rr=$?
-[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ -e "$W/live/lib/built.js" ] && grep -q "備份裡沒有 lib/ghost.js" "$W/restore_out.txt" \
-  && ok T18 || { bad T18; cat "$W/restore_out.txt"; }
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ -e "$W/live/lib/built.js" ] && grep -q "不是固定的五項" "$W/restore_out.txt" \
+  && ! ls -d "$W/live"/.restore-* >/dev/null 2>&1 && ok T18 || { bad T18; cat "$W/restore_out.txt"; }
+
+echo "== T19 大沈 12/22 反例 1：pid 222 只剩一條舊連線、不接新連線：換 1 之前就停（不能把舊連線算成在服務）"
+setup_repo; reset_pm2; push_change "code" 'echo m > src/a.js'; touch "$W/stale_222"
+rc=$(run)
+[ "$rc" != 0 ] && [ ! -e "$W/reload_calls" ] && grep -q "換 1 之前" "$W/out.txt" && grep -q "程序 2（pid 222）沒有接到探測連線" "$W/out.txt" \
+  && ok T19 || { bad T19; cat "$W/out.txt"; }
+
+echo "== T20 大沈 12/22 反例 2：.meta 少最後一項／重複一項：restore 拒絕，HEAD 和現有檔案都沒動"
+t20=1
+for how in drop dup; do
+  setup_repo; reset_pm2; push_change "code" "echo n-$how > src/a.js"; touch "$W/pm2_fail_reload"
+  rc=$(run); after_head="$(head_of)"; meta="$(ls "$W"/backup/*.tgz.meta)"
+  if [ "$how" = drop ]; then sed -i '$d' "$meta"; else sed -i '$d' "$meta"; sed -n 2p "$meta" >> "$meta"; fi
+  snap="$(cd "$W/live" && find lib public node_modules storage -type f | sort | xargs md5sum)"
+  do_restore; rr=$?
+  if [ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && grep -q "不是固定的五項" "$W/restore_out.txt" \
+     && [ "$snap" = "$(cd "$W/live" && find lib public node_modules storage -type f | sort | xargs md5sum)" ] \
+     && ! ls -d "$W/live"/.restore-* "$W/live"/.replaced-* >/dev/null 2>&1; then :; else t20=0; echo "($how)"; cat "$W/restore_out.txt"; fi
+done
+[ "$t20" = 1 ] && ok "T20（少一項、重複一項都拒絕）" || bad T20
+
+echo "== T21 大沈 12/22 意見 3：換到一半 mv 失敗：已換的全部換回、git 不動、列出受影響路徑"
+if [ "$(id -u)" = 0 ]; then echo "（root 跑 chmod 擋不住，略過）"; else
+setup_repo; reset_pm2; push_change "code" 'echo o > src/a.js'; touch "$W/pm2_fail_reload"
+rc=$(run); after_head="$(head_of)"
+chmod 555 "$W/live/storage"
+do_restore; rr=$?
+chmod 755 "$W/live/storage"
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ -e "$W/live/lib/built.js" ] \
+  && [ -d "$W/live/node_modules/x" ] && [ -e "$W/live/storage/webpack-stats.json" ] && [ -d "$W/live/public/assets" ] \
+  && grep -q "已換回 lib" "$W/restore_out.txt" && grep -q "已換回 node_modules" "$W/restore_out.txt" && grep -q "沒有退回成功" "$W/restore_out.txt" \
+  && ok T21 || { bad T21; cat "$W/restore_out.txt"; }
+fi
+
+echo "== T22 服務端那頭 ss 看不到 pid：沒確認，換 1 之前就停"
+setup_repo; reset_pm2; push_change "code" 'echo p > src/a.js'; touch "$W/no_pid"
+rc=$(run)
+[ "$rc" != 0 ] && [ ! -e "$W/reload_calls" ] && grep -q "換 1 之前" "$W/out.txt" && ok T22 || { bad T22; cat "$W/out.txt"; }
+
+echo "== T23 deploy.sh 備份的路徑（BPATHS）跟 restore.sh 固定的五項（EXPECTED）一模一樣"
+a="$(grep -E '^BPATHS=' "$SCRIPT" | sed 's/^BPATHS=//')"; b="$(grep -E '^EXPECTED=' "$(dirname "$SCRIPT")/restore.sh" | sed 's/^EXPECTED=//')"
+[ -n "$a" ] && [ "$a" = "$b" ] && ok T23 || { bad T23; echo "deploy: $a"; echo "restore: $b"; }
 
 echo ""
 echo "結果：PASS $pass、FAIL $failn"

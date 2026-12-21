@@ -87,11 +87,24 @@ main() {
   # 哪些 pid 真的在接連線：開 2×n_online 條閒置連線到 app port，看 ss 是哪些程序拿到。
   # cluster 模式 port 是 pm2 主程序在聽，連線輪流分給「已經在聽」的 worker，還沒聽的拿不到
   # （12/22 vm08 實測：4 條平均分給 2 個 worker）。子 shell 結束連線就關。
+  # 只認「我開的探測連線」：大沈 12/22 反例——舊程序留著一條舊連線、已經不接新連線，只看服務端有哪些 pid 會把它算進去。
+  # 做法：先用 ss 找出屬於這個子 shell 的探測連線的本機臨時埠，再找服務端那頭「對端埠＝我的探測埠」的列，才認那列的 pid。
+  # 2N 條探測沒有全部對到服務端的 pid（ss 看不到 pid、還沒被 accept…）就什麼都不印＝沒確認，呼叫的地方會重試、最後停。
   serving_pids() { (
-    local i fd
-    for ((i = 0; i < 2 * n_online; i++)); do exec {fd}<>"/dev/tcp/127.0.0.1/$APP_PORT" || exit 0; done
+    local i fd me ports n mapped
+    n=$((2 * n_online))
+    for ((i = 0; i < n; i++)); do exec {fd}<>"/dev/tcp/127.0.0.1/$APP_PORT" || exit 0; done
     sleep 1
-    "$SS" -Htnp state established "( sport = :$APP_PORT )" 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u
+    me=$BASHPID
+    ports="$("$SS" -Htnp state established "( dport = :$APP_PORT )" 2>/dev/null \
+      | awk -v me="pid=$me," 'index($0, me) { k = split($3, a, ":"); print a[k] }' | sort -u)"
+    [ "$(grep -c . <<< "$ports")" -eq "$n" ] || exit 0
+    mapped="$("$SS" -Htnp state established "( sport = :$APP_PORT )" 2>/dev/null \
+      | awk -v ports="$(echo $ports)" 'BEGIN { split(ports, P, " "); for (i in P) mine[P[i]] = 1 }
+          { k = split($4, a, ":"); if ((a[k] in mine) && match($0, /pid=[0-9]+/)) print a[k], substr($0, RSTART + 4, RLENGTH - 4) }' \
+      | sort -u)"
+    [ "$(cut -d" " -f1 <<< "$mapped" | sort -u | grep -c .)" -eq "$n" ] || exit 0
+    cut -d" " -f2 <<< "$mapped" | sort -u
   ) }
 
   echo "===== 部署前狀態 ====="
@@ -194,16 +207,25 @@ main() {
     expect="$(echo "$rows" | awk '{print $1, $4}')"
     while read -r id st rc pid; do
       [ -z "$id" ] && continue
-      cur="$(pm2_rows)"; sp="$(serving_pids)"
-      while read -r oid opid; do
-        [ "$oid" = "$id" ] && continue
-        if ! echo "$cur" | awk -v i="$oid" -v p="$opid" '$1==i && $2=="online" && $4==p {f=1} END{exit !f}'; then
-          echo "!! 換 $id 之前：程序 $oid 不是 online 或 pid 不是 $opid（現在：$(echo "$cur" | awk -v i="$oid" '$1==i' | tr '\n' ' ')），不換，停止"; exit 1
-        fi
-        if ! grep -qx "$opid" <<< "$sp"; then
-          echo "!! 換 $id 之前：程序 $oid（pid $opid）沒有在接連線（接到的 pid：$(echo $sp)），換了可能沒人服務，停止"; exit 1
-        fi
-      done <<< "$expect"
+      # 其餘程序都 online、pid 對、而且接到我的探測連線；沒確認就隔 STEP 秒重試，最多 TRIES 次，仍不行才停（大沈 12/22）
+      local why=""
+      for ((try = 1; try <= TRIES; try++)); do
+        cur="$(pm2_rows)"; sp="$(serving_pids)"; why=""
+        while read -r oid opid; do
+          [ "$oid" = "$id" ] && continue
+          if ! echo "$cur" | awk -v i="$oid" -v p="$opid" '$1==i && $2=="online" && $4==p {f=1} END{exit !f}'; then
+            why="程序 $oid 不是 online 或 pid 不是 $opid（現在：$(echo "$cur" | awk -v i="$oid" '$1==i' | tr '\n' ' ')）"; break
+          fi
+          if ! grep -qx "$opid" <<< "$sp"; then
+            why="程序 $oid（pid $opid）沒有接到探測連線（接到的 pid：$(echo $sp)），換了可能沒人服務"; break
+          fi
+        done <<< "$expect"
+        [ -z "$why" ] && break
+        [ "$try" -lt "$TRIES" ] && sleep "$STEP"
+      done
+      if [ -n "$why" ]; then
+        echo "!! 換 $id 之前：$why；驗了 $TRIES 次都不行，不換，停止"; exit 1
+      fi
       echo "-- reload $id（換前 $st、重啟 $rc 次、pid $pid；其餘程序都在接連線），等 ${WAIT} 秒後最多驗 ${TRIES} 次"
       "$PM2" reload "$id" </dev/null >/dev/null   # </dev/null：pm2 讀了 stdin 會吃掉迴圈剩下的列，第二個就不換（小布 12/20 審）
       RELOADED="$RELOADED $id"
@@ -228,12 +250,20 @@ main() {
       echo "!! 應換 $n_online 個程序，實際只換了 $n_done 個（$RELOADED），停止；請看 pm2 ls、照退回處理"; exit 1
     fi
     # 全部換完再驗一次：每個程序都是換過的新 pid、online、在接連線（最後一個換完之後，前面的也要還在）
-    cur="$(pm2_rows)"; sp="$(serving_pids)"
-    while read -r oid opid; do
-      if ! echo "$cur" | awk -v i="$oid" -v p="$opid" '$1==i && $2=="online" && $4==p {f=1} END{exit !f}' || ! grep -qx "$opid" <<< "$sp"; then
-        echo "!! 換完後程序 $oid（應為 pid $opid）不在線或沒接連線（接到的 pid：$(echo $sp)），停止；請看 pm2 ls"; exit 1
-      fi
-    done <<< "$expect"
+    local bad=""
+    for ((try = 1; try <= TRIES; try++)); do
+      cur="$(pm2_rows)"; sp="$(serving_pids)"; bad=""
+      while read -r oid opid; do
+        if ! echo "$cur" | awk -v i="$oid" -v p="$opid" '$1==i && $2=="online" && $4==p {f=1} END{exit !f}' || ! grep -qx "$opid" <<< "$sp"; then
+          bad="程序 $oid（應為 pid $opid）"; break
+        fi
+      done <<< "$expect"
+      [ -z "$bad" ] && break
+      [ "$try" -lt "$TRIES" ] && sleep "$STEP"
+    done
+    if [ -n "$bad" ]; then
+      echo "!! 換完後 $bad 不在線或沒接到探測連線（接到的 pid：$(echo $sp)），驗了 $TRIES 次，停止；請看 pm2 ls"; exit 1
+    fi
     echo "全部換完：每個程序都是新 pid、在接連線"
   fi
   echo "HEAD    : ${BEFORE:0:7} -> $(git rev-parse --short HEAD)  VERSION = $(cat VERSION)"
