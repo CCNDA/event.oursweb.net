@@ -12,6 +12,8 @@ import Linkify from 'react-linkify'
 import ADContent from './ADContent'
 import Carousel from 'nuka-carousel'
 import { Lightbox } from 'shared/components/addon/lightbox'
+import { registerUrl } from 'shared/utils/og-utils'
+import LineShareButton from './LineShareButton'
 import {
   toMoment,
   isBetween,
@@ -27,11 +29,6 @@ import {
 let swal
 if (process.env.BROWSER) {
   swal = require('sweetalert')
-}
-
-let line
-if (process.env.BROWSER) {
-  line = require('react-line-social')
 }
 
 export default class Post extends Component {
@@ -76,9 +73,21 @@ export default class Post extends Component {
     if (content) {
       return (
         content.replace(/^\"|\"$/g, '').split('\n').map((t, i) => {
-          return t === ''
-            ? <br key={i} />
-            : <p key={i}><Linkify properties={linkProps}>{ent.decode(this.removeTags(t))}</Linkify></p>
+          if (t === '') return <br key={i} />
+          const text = ent.decode(this.removeTags(t))
+          const reg = registerUrl(text)
+          if (reg) {
+            // A2：【報名】那一行改成按鈕（網址原樣帶，開新分頁）
+            return (
+              <p key={i} className="register-link">
+                <a className="ui orange button" href={reg}
+                  target="_blank" rel="noopener noreferrer">
+                  <i className="edit icon" />報名
+                </a>
+              </p>
+            )
+          }
+          return <p key={i}><Linkify properties={linkProps}>{text}</Linkify></p>
         })
       )
     }
@@ -204,14 +213,6 @@ export default class Post extends Component {
     return (
       <div />
     )
-  }
-
-  renderLineShare () {
-    if (line) {
-      return <div className={'image line'}><line.Share type={'c'} /></div>
-    } else {
-      return <div />
-    }
   }
 
   renderMoreList () {
@@ -362,6 +363,7 @@ export default class Post extends Component {
                     <h1 className="title">
                       {detail.title}
                     </h1>
+                    { this.renderImageAttachments() }
                     <div className="description">
                       {finalContent}
                       { files && !isEmpty(files)
@@ -406,7 +408,7 @@ export default class Post extends Component {
                       <TwitterShareButton {...shareInfo}>
                         <TwitterIcon size={shareIconSize} round />
                       </TwitterShareButton>
-                      { this.renderLineShare(fixLocaleName(defaultLocale)) }
+                      <LineShareButton url={shareInfo.url} size={shareIconSize} />
                     </div>
                     <div className="taglist right aligned">
                       <span
@@ -433,9 +435,6 @@ export default class Post extends Component {
                   </div>
                   }
                 </div>
-              </div>
-              <div className="row">
-                { this.renderImageAttachments() }
               </div>
               <div className="row">
                 {this.renderRegisterInfo(detail)}

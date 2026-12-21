@@ -55,6 +55,7 @@ export default class HomeComponent extends Component {
             </Link>
           </h3>
           <div className="header">
+            <div className="ui teal horizontal label">{eventDate}</div>
             {tongwenAutoStr(post.title, defaultLocale)}
           </div>
         </div>
