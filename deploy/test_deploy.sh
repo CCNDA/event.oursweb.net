@@ -198,19 +198,19 @@ rc=$(run)
 calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
 [ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T11 || { bad T11; cat "$W/out.txt"; }
 
-echo "== T12 大沈反例 1：package.json 單行，version 與相依同一行一起改：停"
+echo "== T12 大沈反例 1：「\"version\": …, \"dependencies\": …」在同一行、兩個一起改：停"
 setup_repo; reset_pm2; before="$(head_of)"
-push_change "oneline" 'printf "{\"name\":\"events\",\"version\":\"1.3.4\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+push_change "oneline" 'printf "{\n  \"name\": \"events\",\n  \"version\": \"1.3.4\", \"dependencies\": { \"koa\": \"1.0.0\" }\n}\n" > package.json'
 git -C "$W/live" pull -q origin master; before="$(head_of)"
-push_change "dep" 'printf "{\"name\":\"events\",\"version\":\"1.3.5\",\"dependencies\":{\"koa\":\"2.0.0\"}}\n" > package.json'
+push_change "dep" 'printf "{\n  \"name\": \"events\",\n  \"version\": \"1.3.5\", \"dependencies\": { \"koa\": \"2.0.0\" }\n}\n" > package.json'
 rc=$(run)
 [ "$rc" != 0 ] && [ "$(head_of)" = "$before" ] && grep -q "相依套件有變" "$W/out.txt" && [ ! -e "$W/reload_calls" ] && ok T12 || { bad T12; cat "$W/out.txt"; }
 
-echo "== T13 單行 package.json 只改頂層 version：照常部署"
+echo "== T13 同樣那一行只改頂層 version：照常部署"
 setup_repo; reset_pm2
-push_change "oneline" 'printf "{\"name\":\"events\",\"version\":\"1.3.4\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+push_change "oneline" 'printf "{\n  \"name\": \"events\",\n  \"version\": \"1.3.4\", \"dependencies\": { \"koa\": \"1.0.0\" }\n}\n" > package.json'
 git -C "$W/live" pull -q origin master
-push_change "ver" 'printf "{\"name\":\"events\",\"version\":\"1.3.5\",\"dependencies\":{\"koa\":\"1.0.0\"}}\n" > package.json'
+push_change "ver" 'printf "{\n  \"name\": \"events\",\n  \"version\": \"1.3.5\", \"dependencies\": { \"koa\": \"1.0.0\" }\n}\n" > package.json'
 rc=$(run)
 calls="$(tr '\n' ' ' < "$W/reload_calls" 2>/dev/null)"
 [ "$rc" = 0 ] && [ "$calls" = "1 2 " ] && ok T13 || { bad T13; cat "$W/out.txt"; }
