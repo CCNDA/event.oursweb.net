@@ -88,23 +88,34 @@ main() {
   # cluster 模式 port 是 pm2 主程序在聽，連線輪流分給「已經在聽」的 worker，還沒聽的拿不到
   # （12/22 vm08 實測：4 條平均分給 2 個 worker）。子 shell 結束連線就關。
   # 只認「我開的探測連線」：大沈 12/22 反例——舊程序留著一條舊連線、已經不接新連線，只看服務端有哪些 pid 會把它算進去。
-  # 做法：先用 ss 找出屬於這個子 shell 的探測連線的本機臨時埠，再找服務端那頭「對端埠＝我的探測埠」的列，才認那列的 pid。
-  # 2N 條探測沒有全部對到服務端的 pid（ss 看不到 pid、還沒被 accept…）就什麼都不印＝沒確認，呼叫的地方會重試、最後停。
+  # 做法：先用 ss 找出屬於這個子 shell 的探測連線，記下每條的「本機位址:埠 對端位址:埠」；
+  # 服務端那頭要「對端＝我的本機、本機＝我的對端」整組位址和埠都相同才算是我的探測，才認那列的 pid。
+  # 只比埠會認錯：別的位址剛好用同一個埠號的舊連線（大沈 12/22 第三輪反例 1：10.0.0.2:50001 → PID 101）。
+  # IPv4 映射位址（[::ffff:127.0.0.1]:3000）兩邊都先化成 127.0.0.1:3000 再比。
+  # 每條探測要剛好對到一列、而且看得到 pid；有沒對到、對到兩列以上、看不到 pid，就什麼都不印＝沒確認，
+  # 呼叫的地方會重試、最後停。
   serving_pids() { (
-    local i fd me ports n mapped
+    local i fd me probes n mapped
     n=$((2 * n_online))
     for ((i = 0; i < n; i++)); do exec {fd}<>"/dev/tcp/127.0.0.1/$APP_PORT" || exit 0; done
     sleep 1
     me=$BASHPID
-    ports="$("$SS" -Htnp state established "( dport = :$APP_PORT )" 2>/dev/null \
-      | awk -v me="pid=$me," 'index($0, me) { k = split($3, a, ":"); print a[k] }' | sort -u)"
-    [ "$(grep -c . <<< "$ports")" -eq "$n" ] || exit 0
+    # 每列「我的本機位址:埠 我的對端位址:埠」
+    probes="$("$SS" -Htnp state established "( dport = :$APP_PORT )" 2>/dev/null \
+      | awk -v me="pid=$me," 'function nz(s) { sub(/^\[::ffff:/, "", s); sub(/\]:/, ":", s); return s }
+          index($0, me) { print nz($3), nz($4) }' | sort -u)"
+    [ "$(grep -c . <<< "$probes")" -eq "$n" ] || exit 0
+    # 服務端列：對端＝我的本機、本機＝我的對端 → 印「探測 | pid」（看不到 pid 印 -）
     mapped="$("$SS" -Htnp state established "( sport = :$APP_PORT )" 2>/dev/null \
-      | awk -v ports="$(echo $ports)" 'BEGIN { split(ports, P, " "); for (i in P) mine[P[i]] = 1 }
-          { k = split($4, a, ":"); if ((a[k] in mine) && match($0, /pid=[0-9]+/)) print a[k], substr($0, RSTART + 4, RLENGTH - 4) }' \
-      | sort -u)"
-    [ "$(cut -d" " -f1 <<< "$mapped" | sort -u | grep -c .)" -eq "$n" ] || exit 0
-    cut -d" " -f2 <<< "$mapped" | sort -u
+      | PROBES="$probes" awk 'function nz(s) { sub(/^\[::ffff:/, "", s); sub(/\]:/, ":", s); return s }
+          BEGIN { m = split(ENVIRON["PROBES"], L, "\n"); for (i = 1; i <= m; i++) if (L[i] != "") want[L[i]] = 1 }
+          { key = nz($4) " " nz($3)
+            if (key in want) print key "|" (match($0, /pid=[0-9]+/) ? substr($0, RSTART + 4, RLENGTH - 4) : "-") }')"
+    # 剛好 n 列、n 條探測各一列（沒有重複對到）、每列都有 pid
+    [ "$(grep -c . <<< "$mapped")" -eq "$n" ] || exit 0
+    [ "$(cut -d"|" -f1 <<< "$mapped" | sort -u | grep -c .)" -eq "$n" ] || exit 0
+    grep -q '|-$' <<< "$mapped" && exit 0
+    cut -d"|" -f2 <<< "$mapped" | sort -u
   ) }
 
   echo "===== 部署前狀態 ====="

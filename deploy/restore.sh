@@ -50,13 +50,17 @@ extra="$(cd "$NEW" && find . -mindepth 1 ! -type d | sed 's#^\./##' | while read
 [ -z "$extra" ] || { echo "!! 備份裡有五項以外的檔案，停止（正式目錄、git 都沒動）："; echo "$extra" | head -5 | sed 's/^/   /'; exit 1; }
 echo "OK   清單相符（固定五項，$(tar tzf "$BK" | grep -vc '/$') 個檔案）"
 
-# 換：先換檔案、最後才 git reset。任何一步失敗 → 已換的全部換回、正式目錄維持退回前，列出受影響路徑
+# 換：先換檔案、最後才 git reset。任何一步失敗 → 已換的全部換回、git 回到退回前，逐項核對後才說「維持原狀」
+# 大沈 12/22 第三輪：當項自己換不回（移出成功、放入和搬回都失敗）也要算失敗並列出兩份位置；
+# git reset 失敗不能只憑 CUR 宣告原狀，要回查 HEAD、索引、工作樹。
 CUR="$(git -C "$ROOT" rev-parse HEAD)"
+CUR_ST="$(git -C "$ROOT" status --porcelain --untracked-files=no)"
 mkdir "$BAD"
 SWAPPED=()
-rollback() {
+rollback() { # $1=哪一步失敗 $2=當項已知換不回的說明（可空）
   local p i rc=0
   echo "!! 換到一半失敗（$1），把已經換的換回去："
+  if [ -n "${2:-}" ]; then echo "   ⚠ $2"; rc=1; fi
   for ((i = ${#SWAPPED[@]} - 1; i >= 0; i--)); do
     p="${SWAPPED[$i]}"
     if mv "$ROOT/$p" "$NEW/$p" && { [ ! -e "$BAD/$p" ] && [ ! -L "$BAD/$p" ] || mv "$BAD/$p" "$ROOT/$p"; }; then
@@ -65,19 +69,49 @@ rollback() {
       echo "   ⚠ 換不回 $p：備份版在 $ROOT/$p 或 $NEW/$p，新版在 $BAD/$p，請人工處理"; rc=1
     fi
   done
-  [ "$rc" = 0 ] && echo "正式目錄維持退回前（git 仍是 ${CUR:0:12}），沒有退回成功。" || echo "⚠ 有路徑沒換回，請看上面。"
+  # git：HEAD、索引、工作樹都要跟退回前一樣；不一樣就試一次 reset 回 CUR，再核對
+  if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" != "$CUR" ] \
+     || [ "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" != "$CUR_ST" ]; then
+    echo "   git 不是退回前的樣子（HEAD $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)），試著 reset 回 ${CUR:0:12}"
+    git -C "$ROOT" reset -q --hard "$CUR" 2>&1 | sed 's/^/   /'
+    if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" = "$CUR" ] \
+       && [ "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" = "$CUR_ST" ]; then
+      echo "   已把 git 回到 ${CUR:0:12}"
+    else
+      echo "   ⚠ git 回不到退回前：HEAD $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)，請人工 git -C $ROOT reset --hard $CUR"
+      git -C "$ROOT" status --short --untracked-files=no 2>/dev/null | head -10 | sed 's/^/     /'; rc=1
+    fi
+  fi
+  if [ "$rc" = 0 ]; then
+    echo "已核對：正式目錄五項換回、git HEAD／索引／工作樹都是退回前（${CUR:0:12}），沒有退回成功。"
+  else
+    echo "⚠ 有東西沒回到退回前，請看上面每一行的位置人工處理。"
+  fi
   exit 1
 }
 set +e
 for p in "${EXPECTED[@]}"; do
   moved_out=0
   if [ -e "$ROOT/$p" ] || [ -L "$ROOT/$p" ]; then
-    mkdir -p "$BAD/$(dirname "$p")" && mv "$ROOT/$p" "$BAD/$p" || rollback "移走 $p"
+    if ! { mkdir -p "$BAD/$(dirname "$p")" && mv "$ROOT/$p" "$BAD/$p"; }; then
+      if [ -e "$ROOT/$p" ] || [ -L "$ROOT/$p" ]; then rollback "移走 $p"
+      else rollback "移走 $p" "$p 移走失敗而且不在正式目錄了：請找 $BAD/$p；備份版在 $NEW/$p"; fi
+    fi
     moved_out=1
   fi
   if ! { mkdir -p "$ROOT/$(dirname "$p")" && mv "$NEW/$p" "$ROOT/$p"; }; then
-    [ "$moved_out" = 1 ] && mv "$BAD/$p" "$ROOT/$p"
-    rollback "放入 $p"
+    if [ "$moved_out" = 1 ]; then
+      if [ -e "$ROOT/$p" ] || [ -L "$ROOT/$p" ]; then
+        rollback "放入 $p" "$p 放入失敗，正式目錄的 $p 不知道是哪一版：新版應在 $BAD/$p，備份版應在 $NEW/$p"
+      elif mv "$BAD/$p" "$ROOT/$p"; then
+        echo "   $p 放入失敗，已把新版搬回 $ROOT/$p"
+        rollback "放入 $p"
+      else
+        rollback "放入 $p" "$p 放入和搬回都失敗，正式目錄現在沒有 $p：新版在 $BAD/$p，備份版在 $NEW/$p"
+      fi
+    else
+      rollback "放入 $p"
+    fi
   fi
   SWAPPED+=("$p")
 done
