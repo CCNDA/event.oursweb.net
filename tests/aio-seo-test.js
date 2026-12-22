@@ -94,6 +94,9 @@ describe('AIO 2：parseTimeRange', function () {
     // 小雙 12/22 建議 4：(Event) 的 nt 不是時區
     ['19:00-21:00 (Event)', { start: '19:00', end: '21:00' }],
     ['7:00 PM', null],
+    ['7:00pm-9:00pm', null],      // 香港常見連寫（小雙覆審）：不能解成 07:00
+    ['7:00PM', null],
+    ['19:00（Zoom 連結 8pm 開）', null],
     ['19:00 EST', null]
   ]
   cases.forEach(([text, want]) => {
@@ -152,7 +155,9 @@ describe('AIO 2：offers（真資料）', function () {
       ['新台幣 500 元', '台灣', { price: 500, currency: 'TWD' }],
       ['每位8700元（旁聽無學分）', '台灣', { price: 8700, currency: 'TWD' }],
       ['$600（1月4日或以前付款，享早鳥優惠，學費$560）', '香港', null],
-      ['費用 300 元，12/31 前報名', '台灣', { price: 300, currency: 'TWD' }]
+      ['費用 300 元，12/31 前報名', '台灣', { price: 300, currency: 'TWD' }],
+      ['US$19.99', '美國', { price: 19.99, currency: 'USD' }],   // 小數（小雙覆審）
+      ['RM 12.50', '馬來西亞', { price: 12.5, currency: 'MYR' }]
     ]
     cases.forEach(([text, country, want]) => {
       it(`「${text}」（${country}）→ ${JSON.stringify(want)}`, function () {

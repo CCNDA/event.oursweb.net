@@ -58,8 +58,9 @@ function* sitemaps () {
         .then((posts) => {
           sitemapBuilds++
           sitemapCache = { maps: buildSitemaps(posts), at: Date.now() }
-        }, () => {
-          // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
+        })
+        .catch(() => {
+          // 資料庫一時讀不到、或建檔出錯：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
         })
         .then(() => { sitemapInflight = null })
     }

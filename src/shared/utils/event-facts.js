@@ -94,7 +94,7 @@ function showDate (ymd) {
 // 「時間：」那行的幾點幾分 → { start: 'HH:MM', end: 'HH:MM' | null }；不確定就 null
 // 不收：每週／每月這種週期、寫了別的時區（美東、EST…）、只有 am/pm 英文
 const SKIP_TIME = /每週|每周|每月|每天|每日|逢週|逢周|美東|美西|美中|時區|\b(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|HST|GMT|UTC|BST|CET|CEST|AEST|AEDT|NZST|NZDT)\b/
-const SKIP_AMPM = /\b[ap]\.?m\.?(?![a-z])/i
+const SKIP_AMPM = /(?:^|[^a-z])[ap]\.?m\.?(?![a-z])/i
 const PERIOD = '(上午|早上|清晨|中午|下午|傍晚|晚上|晚間|夜間)?\\s*'
 const CLOCK = '(\\d{1,2})\\s*(?:[:：]\\s*(\\d{2})|時\\s*(?:(\\d{1,2})\\s*分|半)?|點\\s*(?:(\\d{1,2})\\s*分|半)?)'
 const TIME_RE = new RegExp(PERIOD + CLOCK, 'g')
@@ -151,7 +151,7 @@ export function parseTimeRange (text) {
 // 「費用：」的值 → { free: true } 或 { price: 2300, currency: 'TWD' }；看不準就 null（寧可不給、不給錯的）
 // 金額一定要緊貼幣別記號（NT$500、500元、HK$2,430、RM 50）；「前 50 名」「元旦」「元大銀行帳號」不算
 // 不用後顧斷言（舊版 Safari 不支援，前端也會載這支），邊界一律用「前一個字不是數字」的捕捉群組
-const NUM = '(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?'
+const NUM = '((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)'
 const PREFIX = [
   [/^(?:NT\$|NTD|新台幣|新臺幣|台幣|臺幣)$/, 'TWD'],
   [/^(?:HK\$|HKD|港幣)$/, 'HKD'],
