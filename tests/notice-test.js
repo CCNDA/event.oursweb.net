@@ -118,11 +118,23 @@ describe('A5 列表日期與兩行標題', () => {
     expect(src).to.contain('<div className="ui teal horizontal label">{eventDate}</div>')
   })
 
-  it('標題兩行再省略（不是一行 nowrap）', () => {
+  it('標題兩行再省略：只加在 title-clamp，全站 .ui.list>.item 不動（小布 12/22 反例）', () => {
     const css = fs.readFileSync(path.join(ROOT, 'styles/css/screen.css'), 'utf8')
     const clamps = css.match(/-webkit-line-clamp:\s*2;/g) || []
     expect(clamps.length).to.be.at.least(2)
-    const item = css.slice(css.indexOf('.ui.list>.item {'), css.indexOf('.ui.list>.item {') + 300)
-    expect(item).to.not.contain('nowrap')
+    const at = css.indexOf('.ui.list>.item {')
+    const item = css.slice(at, css.indexOf('}', at))
+    expect(item).to.not.contain('line-clamp')
+    expect(item).to.not.contain('-webkit-box')
+    const clamp = css.slice(css.indexOf('.ui.list>.item.title-clamp {'), css.indexOf('.ui.list>.item.title-clamp {') + 200)
+    expect(clamp).to.contain('-webkit-line-clamp: 2;')
+  })
+
+  it('title-clamp 只在「更多活動」與教會頁活動清單；附近活動外層沒有', () => {
+    const read = (f) => fs.readFileSync(path.join(ROOT, 'src/shared/components', f), 'utf8')
+    expect(read('PostDetailComponent.js')).to.contain('<div className="item title-clamp" key={item.id}>')
+    expect(read('OgComponent.js')).to.contain('className="item title-clamp"')
+    expect(read('NearbyList.js')).to.not.contain('title-clamp')
+    expect(read('PostComponent.js')).to.not.contain('title-clamp')
   })
 })

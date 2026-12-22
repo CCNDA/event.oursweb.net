@@ -233,7 +233,7 @@ export default class Post extends Component {
           <div className="ui relaxed divided animated list content">
             { !isEmpty(titleList) && titleList.map(function (item, i) {
               return (
-                <div className="item" key={item.id}>
+                <div className="item title-clamp" key={item.id}>
                   <Link to={`/w/${item.id}`}>
                     <div className="ui orange horizontal label">
                       { toShortDate(item.startDate) }

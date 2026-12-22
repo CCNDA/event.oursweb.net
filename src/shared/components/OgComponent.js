@@ -42,7 +42,7 @@ export default class OgComponent extends Component {
             ? toShortDate(item.endDate)
             : toShortDate(item.startDate) + ' ~'
             return (
-              <Link key={item.id} className="item" to={`/w/${item.id}`}>
+              <Link key={item.id} className="item title-clamp" to={`/w/${item.id}`}>
                 <div className="more">
                   <div className="ui orange horizontal label">
                     { eventDate }
