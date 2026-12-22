@@ -33,7 +33,7 @@ const RE = {
   audience: labelRe('活動|招生|報名|參加|適合|課程', '對象'),
   register: labelRe('網上|線上|網路|查詢及|詳情及', '報名')
 }
-const URL_RE = /https?:\/\/[^\s<>"'，。；、）)】]+/
+const URL_RE = /https?:\/\/[^\s<>"'，。；、）)】」』》！!]+/
 
 function cut (s, max) {
   const chars = Array.from(s)
@@ -93,7 +93,8 @@ function showDate (ymd) {
 
 // 「時間：」那行的幾點幾分 → { start: 'HH:MM', end: 'HH:MM' | null }；不確定就 null
 // 不收：每週／每月這種週期、寫了別的時區（美東、EST…）、只有 am/pm 英文
-const SKIP_TIME = /每週|每周|每月|每天|每日|逢週|逢周|美東|美西|美中|時區|[A-Z]{1,2}[SD]?T\b|\b[ap]\.?m\.?\b/i
+const SKIP_TIME = /每週|每周|每月|每天|每日|逢週|逢周|美東|美西|美中|時區|\b(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|HST|GMT|UTC|BST|CET|CEST|AEST|AEDT|NZST|NZDT)\b/
+const SKIP_AMPM = /\b[ap]\.?m\.?(?![a-z])/i
 const PERIOD = '(上午|早上|清晨|中午|下午|傍晚|晚上|晚間|夜間)?\\s*'
 const CLOCK = '(\\d{1,2})\\s*(?:[:：]\\s*(\\d{2})|時\\s*(?:(\\d{1,2})\\s*分|半)?|點\\s*(?:(\\d{1,2})\\s*分|半)?)'
 const TIME_RE = new RegExp(PERIOD + CLOCK, 'g')
@@ -102,7 +103,11 @@ const RANGE_SEP = /^\s*(?:[~～\-－–—至到]|\s)\s*$/
 function to24 (period, h) {
   if (h > 23) return null
   if (!period) return h
-  if (/下午|傍晚|晚上|晚間|夜間/.test(period)) return h < 12 ? h + 12 : h
+  if (/下午|傍晚|晚上|晚間|夜間/.test(period)) {
+    if (h === 0) return null                                    // 「晚上 0:00」
+    if (h === 12 && /晚上|晚間|夜間/.test(period)) return null   // 「晚上 12:00」是午夜還是中午說不準
+    return h < 12 ? h + 12 : h
+  }
   if (period === '中午') return h <= 2 ? h + 12 : h
   return h   // 上午／早上／清晨（「上午9:00～12:00」的 12 是中午，不是午夜）
 }
@@ -120,7 +125,7 @@ function fmt (h, m) {
 }
 
 export function parseTimeRange (text) {
-  if (typeof text !== 'string' || SKIP_TIME.test(text)) return null
+  if (typeof text !== 'string' || SKIP_TIME.test(text) || SKIP_AMPM.test(text)) return null
   const found = []
   TIME_RE.lastIndex = 0
   for (let m = TIME_RE.exec(text); m && found.length < 2; m = TIME_RE.exec(text)) {
@@ -143,35 +148,69 @@ export function parseTimeRange (text) {
   return out
 }
 
-// 「費用：」的值 → { free: true } 或 { price: 2300, currency: 'TWD' }；看不準（多個金額、沒幣別）就 null
-const CUR_MARK = [
-  [/HK\$|港幣|港元|HKD/i, 'HKD'],
-  [/NT\$|NTD|新台幣|新臺幣|台幣|臺幣/i, 'TWD'],
-  [/RM|令吉|MYR/i, 'MYR'],
-  [/S\$|SGD|新幣/i, 'SGD'],
-  [/US\$|USD|美金|美元/i, 'USD'],
-  [/MOP|澳門元|葡幣/i, 'MOP']
+// 「費用：」的值 → { free: true } 或 { price: 2300, currency: 'TWD' }；看不準就 null（寧可不給、不給錯的）
+// 金額一定要緊貼幣別記號（NT$500、500元、HK$2,430、RM 50）；「前 50 名」「元旦」「元大銀行帳號」不算
+// 不用後顧斷言（舊版 Safari 不支援，前端也會載這支），邊界一律用「前一個字不是數字」的捕捉群組
+const NUM = '(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?'
+const PREFIX = [
+  [/^(?:NT\$|NTD|新台幣|新臺幣|台幣|臺幣)$/, 'TWD'],
+  [/^(?:HK\$|HKD|港幣)$/, 'HKD'],
+  [/^(?:RM|MYR)$/, 'MYR'],
+  [/^(?:S\$|SGD)$/, 'SGD'],
+  [/^(?:US\$|USD)$/, 'USD'],
+  [/^(?:MOP)$/, 'MOP'],
+  [/^\$$/, null]
 ]
+const SUFFIX = [
+  [/^(?:港元|港幣|HKD)$/, 'HKD'],
+  [/^(?:令吉|MYR)$/, 'MYR'],
+  [/^(?:新幣|SGD)$/, 'SGD'],
+  [/^(?:美元|美金|USD)$/, 'USD'],
+  [/^(?:澳門元|葡幣|MOP)$/, 'MOP'],
+  [/^(?:TWD|NTD)$/, 'TWD'],
+  [/^(?:元|圓|塊)$/, null]
+]
+const PREFIX_RE = new RegExp('(^|[^A-Za-z0-9$])(NT\\$|NTD|新台幣|新臺幣|台幣|臺幣|HK\\$|HKD|港幣|RM|MYR|S\\$|SGD|US\\$|USD|MOP|\\$)\\s*' + NUM + '(?![\\d,])', 'g')
+const SUFFIX_RE = new RegExp('(^|[^\\d,.])' + NUM + '\\s*(港元|港幣|HKD|令吉|MYR|新幣|SGD|美元|美金|USD|澳門元|葡幣|MOP|TWD|NTD|元|圓|塊)', 'g')
+const DATE_RES = [
+  /(^|[^\d])(?:19|20)\d{2}\s*[/.-]\s*(?:0?[1-9]|1[0-2])(?:\s*[/.-]\s*(?:0?[1-9]|[12]\d|3[01]))?(?!\d)/g,   // 2027/1/4、2027-01
+  /(^|[^\d])(?:19|20)\d{2}\s*年/g,
+  /(^|[^\d])(?:0?[1-9]|1[0-2])\s*月\s*(?:0?[1-9]|[12]\d|3[01])\s*[日號]?/g,
+  /(^|[^\d])(?:0?[1-9]|1[0-2])\s*\/\s*(?:0?[1-9]|[12]\d|3[01])(?![\d/])/g                                  // 1/4、12/31
+]
+const NOT_FREE = /(?:非|不|並非|不是|沒有)\s*免費|免費(?:名額|停車|接駁|供應|提供|茶點|午餐|晚餐|餐點|飲料|贈品|講義|入場券|資料)/
+
+function markCurrency (table, mark) {
+  for (let i = 0; i < table.length; i++) if (table[i][0].test(mark)) return { cur: table[i][1] }
+  return null
+}
+
 export function parseFee (text, country) {
   if (typeof text !== 'string' || !text.trim()) return null
-  const t = text
-    .replace(/\d{4}\s*[/.-]\s*\d{1,2}(\s*[/.-]\s*\d{1,2})?/g, ' ')   // 2027/1/4
-    .replace(/\d{1,4}\s*年|\d{1,2}\s*月\s*\d{1,2}\s*[日號]?|\d{1,2}\s*\/\s*\d{1,2}/g, ' ')
-  const nums = (t.match(/\d[\d,]*(\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, ''))).filter((n) => n > 0)
-  if (!nums.length) {
+  let t = text.replace(/https?:\/\/\S+/g, ' ')   // 網址裡的數字、forms 的 rm 不算
+  DATE_RES.forEach((re) => { t = t.replace(re, '$1 ') })
+  const amounts = []
+  PREFIX_RE.lastIndex = 0
+  for (let m = PREFIX_RE.exec(t); m; m = PREFIX_RE.exec(t)) amounts.push({ n: Number(m[3].replace(/,/g, '')), c: markCurrency(PREFIX, m[2]) })
+  SUFFIX_RE.lastIndex = 0
+  for (let m = SUFFIX_RE.exec(t); m; m = SUFFIX_RE.exec(t)) amounts.push({ n: Number(m[2].replace(/,/g, '')), c: markCurrency(SUFFIX, m[3]) })
+  const c = (country || '').trim()
+  let local = null
+  if (c === '台灣' || c === '臺灣') local = 'TWD'
+  else if (c === '香港') local = 'HKD'
+  // 範圍（1200-1850元、500/800元）：只有後面那個數字貼著「元」，前面那個也要算進來 → 有其他數字就不給
+  const allNums = (t.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, ''))).filter((n) => n > 0)
+  if (!amounts.length) {
+    if (allNums.length) return null               // 「前 50 名免費」：有數字但不是金額 → 說不準
+    if (NOT_FREE.test(t)) return null
     return /免費|不收費|免收費|免報名費/.test(t) ? { free: true } : null
   }
-  if (nums.length !== 1) return null
-  let currency = null
-  for (let i = 0; i < CUR_MARK.length; i++) {
-    if (CUR_MARK[i][0].test(t)) { currency = CUR_MARK[i][1]; break }
-  }
-  if (!currency && /元|\$/.test(t)) {
-    const c = (country || '').trim()
-    if (c === '台灣' || c === '臺灣') currency = 'TWD'
-    else if (c === '香港') currency = 'HKD'
-  }
-  return currency ? { price: nums[0], currency } : null
+  const values = amounts.map((a) => a.n).filter((n, i, arr) => arr.indexOf(n) === i)
+  if (values.length !== 1 || values[0] <= 0) return null
+  if (allNums.some((n) => n !== values[0])) return null
+  const curs = amounts.map((a) => (a.c && a.c.cur) || local).filter((x, i, arr) => arr.indexOf(x) === i)
+  if (curs.length !== 1 || !curs[0]) return null
+  return { price: values[0], currency: curs[0] }
 }
 
 // 整理一則活動的重點：給 JSON-LD 與畫面共用

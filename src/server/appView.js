@@ -17,6 +17,7 @@ import * as LocaleActions from 'shared/actions/LocaleActions'
 import url from 'url'
 import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
+import co from 'co'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import { siteVersion } from 'src/server/version'
 import { pageSeo, buildSitemaps, llmsTxt, decodeEntities } from 'src/server/seo'
@@ -46,14 +47,23 @@ export function resetSitemapCache () {
 }
 
 // 產好（或拿快取）的 sitemap；資料庫讀不到而且沒有舊的 → null
+// 同時間只建一次：爬蟲同時抓索引＋各分檔時共用同一次查詢（小雙 12/22：6 萬筆同步建檔約 1.6 秒）
+let sitemapInflight = null
+let sitemapBuilds = 0
+export function sitemapBuildCount () { return sitemapBuilds }
 function* sitemaps () {
   if (!sitemapCache.maps || Date.now() - sitemapCache.at > SITEMAP_TTL) {
-    try {
-      const posts = yield loadPublicForSitemap()
-      sitemapCache = { maps: buildSitemaps(posts), at: Date.now() }
-    } catch (err) {
-      // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
+    if (!sitemapInflight) {
+      sitemapInflight = co(loadPublicForSitemap)
+        .then((posts) => {
+          sitemapBuilds++
+          sitemapCache = { maps: buildSitemaps(posts), at: Date.now() }
+        }, () => {
+          // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
+        })
+        .then(() => { sitemapInflight = null })
     }
+    yield sitemapInflight
   }
   return sitemapCache.maps
 }

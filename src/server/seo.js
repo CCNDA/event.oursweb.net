@@ -44,20 +44,26 @@ export function summary (content, max = 120) {
 }
 
 function safeChar (code, orig) {
+  if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) return orig
   try {
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : orig
+    return String.fromCodePoint(code)
   } catch (e) {
     return orig
   }
 }
 
 // react-helmet 1.x 的 title 會把中文編成 &#x6D3B; 這種數字實體 → 還原成原字（樣板再用 autoescape 跳脫一次）
+// 一次掃完：&#x26;lt; 還原成字面「&lt;」，不會再被解成 <（小雙 12/22）
+const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' }
 export function decodeEntities (s) {
   if (typeof s !== 'string') return ''
-  return s
-    .replace(/&#x([0-9a-f]+);/gi, (m, h) => safeChar(parseInt(h, 16), m))
-    .replace(/&#(\d+);/g, (m, d) => safeChar(parseInt(d, 10), m))
-    .replace(/&(nbsp|amp|lt|gt|quot);/g, (m) => ENTITIES[m])
+  return s.replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot);/gi, (m, k) => {
+    if (k.charAt(0) === '#') {
+      return k.charAt(1).toLowerCase() === 'x' ? safeChar(parseInt(k.slice(2), 16), m) : safeChar(parseInt(k.slice(1), 10), m)
+    }
+    const v = NAMED[k.toLowerCase()]
+    return v === undefined ? m : v
+  })
 }
 
 // 網址只留路徑（去掉查詢字串、結尾斜線），接在主站後面
@@ -114,7 +120,8 @@ export function eventJsonLd (post) {
   let endDate = facts.endYmd
   if (facts.clock) {
     startDate = `${startYmd}T${facts.clock.start}+08:00`
-    if (facts.clock.end) endDate = `${startYmd}T${facts.clock.end}+08:00`
+    // 只解出開始時刻 → 不給 endDate（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
+    endDate = facts.clock.end ? `${startYmd}T${facts.clock.end}+08:00` : null
   }
 
   const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/` + f.split('/').map(encodeURIComponent).join('/'))   // 檔名可能有空白、中文、# ?（小布 12/19）
@@ -270,6 +277,11 @@ export function buildSitemaps (posts) {
   return { index, files }
 }
 
+// 一行純文字：換行、行分隔字元收成空白（llms.txt 是 Markdown，換行會變成新的標題或清單）
+function oneLine (s) {
+  return s === null || s === undefined ? '' : String(s).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
 // ---- /llms.txt（https://llmstxt.org 的格式：Markdown 純文字）
 // upcoming：近期公開活動 [{ id, title, startDate, endDate, place, city, prop }]（id 是資料庫數字 id）
 export function llmsTxt (upcoming) {
@@ -290,8 +302,8 @@ export function llmsTxt (upcoming) {
       const s = taipeiDate(p.startDate)
       const e = taipeiDate(p.endDate)
       const when = s ? s.replace(/-/g, '/') + (e && e !== s ? '～' + e.replace(/-/g, '/') : '') : ''
-      const where = [p.city, p.place].filter((x) => x && String(x).trim()).join(' ')
-      const title = String(p.title).replace(/[\r\n]+/g, ' ').replace(/[[\]]/g, (c) => '\\' + c)
+      const where = [p.city, p.place].map(oneLine).filter(Boolean).join(' ')
+      const title = oneLine(p.title).replace(/[\\[\]]/g, (c) => '\\' + c)
       out.push(`- [${title}](${canonicalUrl(postPath(p.id))}): ${[when, where, propName(p.prop)].filter(Boolean).join('・')}`)
     })
   }
