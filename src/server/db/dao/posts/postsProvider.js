@@ -730,7 +730,7 @@ exports.loadPublicForSitemap = function *() {
   })
 }
 
-// /llms.txt 的近期活動：公開、還沒結束（結束日 >= 台北今天 0 點），開始日近的在前
+// /llms.txt 的近期活動：公開、還沒結束（結束日 >= 台北今天 0 點）、30 天內才開始的（排除 2017～2037 這種長期刊登），開始日近的在前
 exports.loadUpcomingForLlms = function *(limit) {
   const now = new Date()
   const taipeiMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
@@ -740,7 +740,8 @@ exports.loadUpcomingForLlms = function *(limit) {
     order: [[ 'startDate', 'ASC' ], [ 'id', 'ASC' ]],
     where: {
       status: 0,
-      endDate: { [Op.gte]: taipeiMidnight }
+      endDate: { [Op.gte]: taipeiMidnight },
+      startDate: { [Op.gte]: new Date(taipeiMidnight.getTime() - 30 * 24 * 3600 * 1000) }
     },
     limit: limit || 100,
     raw: true

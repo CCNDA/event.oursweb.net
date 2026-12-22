@@ -275,7 +275,7 @@ export function buildSitemaps (posts) {
 export function llmsTxt (upcoming) {
   const out = []
   out.push(`# ${SITE_NAME}`, '', `> ${SITE_DESCRIPTION}`, '')
-  out.push(`由${ORG.name}（CCNDA）維運，教會與福音機構可免費刊登活動。每則活動頁都有「重點摘要」（時間、地點、對象、費用、報名）與 schema.org Event 結構化資料。`, '')
+  out.push(`由${ORG.name}（CCNDA）維運。每則活動頁都有「重點摘要」（時間、地點、對象、費用、報名）與 schema.org Event 結構化資料。`, '')
   out.push('## 主要頁面', '')
   out.push(`- [首頁](${canonicalUrl('/')}): 最新活動`)
   out.push(`- [今日活動](${canonicalUrl('/w/today')}): 今天進行中的活動`)
