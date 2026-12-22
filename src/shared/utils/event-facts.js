@@ -22,10 +22,11 @@ export function contentLines (content) {
     .filter(Boolean)
 }
 
-// 標籤行：行首可以有幾個符號／emoji（•、▪️、⏰、【）＋可選的前綴詞（活動、課程…）＋標籤＋冒號
+// 標籤行：行首可以有幾個符號／emoji（•、▪️、⏰、【）＋可選的前綴詞（活動、課程…）＋標籤，
+// 後面接「】或 ]（冒號可省）」或「冒號」。站上最常見的是「【時間】14:00–16:00」，括號後沒有冒號（小布 12/22 複測）
 const LEAD = '^[^\\u4e00-\\u9fffA-Za-z0-9]{0,6}'
 function labelRe (prefixes, label) {
-  return new RegExp(LEAD + '(?:' + prefixes + ')?' + label + '[】\\]]?\\s*[：:]\\s*(.*)$')
+  return new RegExp(LEAD + '(?:' + prefixes + ')?' + label + '(?:[】\\]]\\s*[：:]?|\\s*[：:])\\s*(.*)$')
 }
 const RE = {
   time: labelRe('活動|聚會|課程|上課|場次|集合', '時間'),

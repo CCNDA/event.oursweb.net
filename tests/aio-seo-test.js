@@ -421,3 +421,54 @@ describe('AIO：HTTP（sitemap 分檔、llms.txt、整頁標題）', function ()
     expect(res.text).to.contain('"@type":"WebSite"')
   })
 })
+
+describe('AIO 2／5：「【時間】14:00」括號後沒冒號（小布 12/22 複測，正式站 200 則有 105 則這樣寫）', function () {
+  const facts = (id) => eventFacts(real(id))
+  const row = (f, k) => (f.rows.filter((r) => r[0] === k)[0] || [])[1]
+
+  it('【時間】13:30–15:30 → 帶時刻', function () {
+    const f = facts('ZZlrRCVg')
+    expect(f.clock).to.deep.equal({ start: '13:30', end: '15:30' })
+    expect(row(f, '時間')).to.contain('13:30–15:30')
+  })
+  it('【時間】下午1:00–2:30 → 13:00～14:30（結束沿用下午）', function () {
+    expect(facts('y0KNqCLW').clock).to.deep.equal({ start: '13:00', end: '14:30' })
+  })
+  it('【時間】晚上6:30－8:30（全形減號）→ 18:30～20:30', function () {
+    expect(facts('alQ1ZTqL').clock).to.deep.equal({ start: '18:30', end: '20:30' })
+  })
+  it('【費用】免費共學／免費入場／免費，名額有限 → free', function () {
+    for (const id of ['13LzlsY1', 'BdgzZh5e', 'X8NBZhDW']) {
+      expect(facts(id).fee, id).to.deep.equal({ free: true })
+    }
+  })
+  it('【費用】200元，新朋友免費 → 200 TWD；【對象】有讀到', function () {
+    const f = facts('E5ADKsb3')
+    expect(f.fee).to.deep.equal({ price: 200, currency: 'TWD' })
+    expect(row(f, '對象')).to.equal('小五至大專學生')
+  })
+  it('【費用】兩種價錢 → 不給 offers；多天活動不硬加時刻', function () {
+    const f = facts('YWQDVuVl')
+    expect(f.fee).to.equal(null)
+    expect(f.clock).to.equal(null)
+    expect(row(f, '費用')).to.contain('4,000')
+  })
+  it('跨午夜（晚上11:30 至 凌晨1:00）→ 不給時刻', function () {
+    expect(facts('wL8yPF8V').clock).to.equal(null)
+  })
+  it('JSON-LD：【時間】那則 startDate 帶 +08:00、有 offers', function () {
+    const ld = eventJsonLd(real('BdgzZh5e'))
+    expect(ld.startDate).to.equal('2026-12-27T13:00+08:00')
+    expect(ld.endDate).to.equal('2026-12-27T14:30+08:00')
+    expect(ld.offers).to.include({ price: 0 })
+  })
+  it('標籤寫法：有冒號、括號＋冒號、括號沒冒號都收；沒括號也沒冒號的不收', function () {
+    const t = (line) => eventFacts({ content: line, startDate: '2027-01-21T16:00:00.000Z', endDate: '2027-01-21T16:00:00.000Z', country: '台灣' }).clock
+    expect(t('時間：14:00–16:00')).to.deep.equal({ start: '14:00', end: '16:00' })
+    expect(t('【時間】：14:00–16:00')).to.deep.equal({ start: '14:00', end: '16:00' })
+    expect(t('【活動時間】14:00–16:00')).to.deep.equal({ start: '14:00', end: '16:00' })
+    expect(t('[時間] 14:00–16:00')).to.deep.equal({ start: '14:00', end: '16:00' })
+    expect(t('時間 14:00–16:00')).to.equal(null)
+    expect(t('時間表請見 14:00 公告')).to.equal(null)
+  })
+})
