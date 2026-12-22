@@ -10,7 +10,23 @@
 # 大沈 12/22 複審：
 #  - .meta 只是「deploy.sh 寫的清單」，不能拿它當標準：要跟這裡固定的五項一模一樣（不能缺、不能重複、不能多），不對就在動任何東西之前停
 #  - 換的時候兩次 mv 之間有極短的缺檔；任何一步失敗就把已經換的全部換回去、git 也回到退回前，列出受影響的路徑
+# 大沈 12/22 第四輪：
+#  - 狀態文字（git status --porcelain）相同不代表內容相同 → 不再拿它當「原狀」；改成動手前就要求索引、工作樹乾淨，
+#    不乾淨就停（未提交的修改原封不動），所以之後 reset --hard 回退回前的 HEAD 不會抹掉任何人的修改
+#  - git 查詢本身失敗（例如回 128、輸出空白）不能當成「跟原本一樣」，也不能因此 reset：一律說「無法確認 Git 狀態，請人工核對」
 set -euo pipefail
+
+# 回 0＝HEAD 是 $1 而且索引、工作樹都乾淨；1＝確定不是；2＝git 查不到（不能下結論）
+git_state() {
+  local h a b
+  h="$(git -C "$ROOT" rev-parse --verify -q HEAD 2>/dev/null)" || return 2
+  [ -n "$h" ] || return 2
+  git -C "$ROOT" diff --quiet 2>/dev/null; a=$?
+  git -C "$ROOT" diff --cached --quiet 2>/dev/null; b=$?
+  { [ "$a" -gt 1 ] || [ "$b" -gt 1 ]; } && return 2
+  [ "$h" = "$1" ] && [ "$a" = 0 ] && [ "$b" = 0 ] && return 0
+  return 1
+}
 
 # 跟 deploy.sh 的 BPATHS 一樣（test_deploy.sh 會比對兩邊一致）
 EXPECTED=(lib public/assets node_modules storage/webpack-stats.json storage/webpack-admin-stats.json)
@@ -29,6 +45,20 @@ if ! diff <(printf '%s\n' "${PATHS[@]}" | sort) <(printf '%s\n' "${EXPECTED[@]}"
   exit 1
 fi
 git -C "$ROOT" cat-file -e "$BEFORE^{commit}" 2>/dev/null || { echo "!! 舊版 commit $BEFORE 不存在，停止（正式目錄、git 都沒動）"; exit 1; }
+
+# 動手前：HEAD 查得到、索引和工作樹都乾淨，才往下（大沈 12/22 第四輪 1）
+CUR="$(git -C "$ROOT" rev-parse --verify -q HEAD 2>/dev/null)" || CUR=""
+[ -n "$CUR" ] || { echo "!! 無法確認 Git 狀態（讀不到 HEAD），停止（正式目錄、git 都沒動），請人工核對"; exit 1; }
+git -C "$ROOT" update-index -q --refresh >/dev/null 2>&1 || true
+set +e; git_state "$CUR"; st=$?; set -e
+if [ "$st" = 2 ]; then
+  echo "!! 無法確認 Git 狀態（git diff 查詢失敗），停止（正式目錄、git 都沒動），請人工核對"; exit 1
+elif [ "$st" != 0 ]; then
+  echo "!! 正式目錄有未提交的修改（已暫存或未暫存），停止（正式目錄、git 都沒動；修改原封保留）："
+  git -C "$ROOT" status --short --untracked-files=no 2>/dev/null | head -10 | sed 's/^/   /'
+  echo "   請先確認這些修改要留（commit／stash）還是不要，再重跑退回"
+  exit 1
+fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 NEW="$ROOT/.restore-$TS"; BAD="$ROOT/.replaced-$TS"
@@ -53,12 +83,12 @@ echo "OK   清單相符（固定五項，$(tar tzf "$BK" | grep -vc '/$') 個檔
 # 換：先換檔案、最後才 git reset。任何一步失敗 → 已換的全部換回、git 回到退回前，逐項核對後才說「維持原狀」
 # 大沈 12/22 第三輪：當項自己換不回（移出成功、放入和搬回都失敗）也要算失敗並列出兩份位置；
 # git reset 失敗不能只憑 CUR 宣告原狀，要回查 HEAD、索引、工作樹。
-CUR="$(git -C "$ROOT" rev-parse HEAD)"
-CUR_ST="$(git -C "$ROOT" status --porcelain --untracked-files=no)"
+# CUR 已在上面確認過、而且當時索引和工作樹是乾淨的 → 「退回前」＝ HEAD 是 CUR 且乾淨
 mkdir "$BAD"
 SWAPPED=()
 rollback() { # $1=哪一步失敗 $2=當項已知換不回的說明（可空）
   local p i rc=0
+  set +e   # 從 git reset 那步（set -e）進來也一樣：每項自己看結束碼，不要半路被 set -e 中斷
   echo "!! 換到一半失敗（$1），把已經換的換回去："
   if [ -n "${2:-}" ]; then echo "   ⚠ $2"; rc=1; fi
   for ((i = ${#SWAPPED[@]} - 1; i >= 0; i--)); do
@@ -69,18 +99,25 @@ rollback() { # $1=哪一步失敗 $2=當項已知換不回的說明（可空）
       echo "   ⚠ 換不回 $p：備份版在 $ROOT/$p 或 $NEW/$p，新版在 $BAD/$p，請人工處理"; rc=1
     fi
   done
-  # git：HEAD、索引、工作樹都要跟退回前一樣；不一樣就試一次 reset 回 CUR，再核對
-  if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" != "$CUR" ] \
-     || [ "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" != "$CUR_ST" ]; then
+  # git：HEAD 要是退回前的 CUR、索引和工作樹要乾淨（動手前確認過是乾淨的，所以 reset 回 CUR 不會抹掉別人的修改）
+  # 查不到（git 指令失敗）就不下結論、也不 reset（大沈 12/22 第四輪 2）
+  local st
+  git_state "$CUR"; st=$?
+  if [ "$st" = 1 ]; then
     echo "   git 不是退回前的樣子（HEAD $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)），試著 reset 回 ${CUR:0:12}"
     git -C "$ROOT" reset -q --hard "$CUR" 2>&1 | sed 's/^/   /'
-    if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" = "$CUR" ] \
-       && [ "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" = "$CUR_ST" ]; then
+    git_state "$CUR"; st=$?
+    if [ "$st" = 0 ]; then
       echo "   已把 git 回到 ${CUR:0:12}"
-    else
+    elif [ "$st" = 1 ]; then
       echo "   ⚠ git 回不到退回前：HEAD $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)，請人工 git -C $ROOT reset --hard $CUR"
       git -C "$ROOT" status --short --untracked-files=no 2>/dev/null | head -10 | sed 's/^/     /'; rc=1
     fi
+  fi
+  if [ "$st" = 2 ]; then
+    echo "   ⚠ 無法確認 Git 狀態（git 查詢失敗），請人工核對：HEAD 應為 ${CUR:0:12}、索引和工作樹應乾淨"
+    echo "     備份版在 $NEW，換下來的新版在 $BAD（兩份都留著）"
+    rc=1
   fi
   if [ "$rc" = 0 ]; then
     echo "已核對：正式目錄五項換回、git HEAD／索引／工作樹都是退回前（${CUR:0:12}），沒有退回成功。"

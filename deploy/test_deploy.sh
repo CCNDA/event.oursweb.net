@@ -74,17 +74,26 @@ command -v ss > "$W/real_ss" || { echo "測試需要 ss"; exit 2; }
 # 退回故障注入（只有 do_restore 帶 INJECT=1 時才放進 PATH）：
 #   FAIL_MV=<正規式>：來源路徑對到就讓 mv 失敗
 #   FAKE_GIT_PARTIAL=<sha>：git reset --hard <sha> 照做，但回報失敗（HEAD 已經動了；大沈 12/22 第三輪反例 2 後半）
+#   BREAK_GIT_ON_FAIL=1：注入的 mv 失敗之後，git 的 rev-parse／diff／status 一律回 128、不輸出（大沈 12/22 第四輪反例 2）；
+#     這時有人呼叫 git reset 就記到 $W/git_reset_calls
 mkdir -p "$W/fakebin"
 command -v mv > "$W/real_mv"; command -v git > "$W/real_git"
 cat > "$W/fakebin/mv" <<'SH'
 #!/usr/bin/env bash
 W="$(dirname "$(dirname "$0")")"
-if [ -n "${FAIL_MV:-}" ] && [[ "$1" =~ $FAIL_MV ]]; then echo "mv: 注入失敗 $1" >&2; exit 1; fi
+if [ -n "${FAIL_MV:-}" ] && [[ "$1" =~ $FAIL_MV ]]; then
+  [ "${BREAK_GIT_ON_FAIL:-0}" = 1 ] && touch "$W/git_query_broken"
+  echo "mv: 注入失敗 $1" >&2; exit 1
+fi
 exec "$(cat "$W/real_mv")" "$@"
 SH
 cat > "$W/fakebin/git" <<'SH'
 #!/usr/bin/env bash
 W="$(dirname "$(dirname "$0")")"
+if [ -e "$W/git_query_broken" ]; then
+  case " $* " in *" reset "*) echo "$*" >> "$W/git_reset_calls" ;; esac
+  case " $* " in *" rev-parse "*|*" diff "*|*" status "*) exit 128 ;; esac
+fi
 if [ -n "${FAKE_GIT_PARTIAL:-}" ] && [[ "$*" == *"reset --hard $FAKE_GIT_PARTIAL"* ]]; then
   "$(cat "$W/real_git")" "$@"; echo "git: 注入失敗（reset 其實做了）" >&2; exit 1
 fi
@@ -190,7 +199,7 @@ rc=$(run)
 do_restore() {
   local line; line="$(grep -E '^   bash .*restore\.sh ' "$W/out.txt" | tail -1)"
   [ -n "$line" ] || { echo "(沒印退回指令)"; return 1; }
-  ( cd / && if [ "${INJECT:-0}" = 1 ]; then export PATH="$W/fakebin:$PATH" FAIL_MV="${FAIL_MV:-}" FAKE_GIT_PARTIAL="${FAKE_GIT_PARTIAL:-}"; fi
+  ( cd / && if [ "${INJECT:-0}" = 1 ]; then export PATH="$W/fakebin:$PATH" FAIL_MV="${FAIL_MV:-}" FAKE_GIT_PARTIAL="${FAKE_GIT_PARTIAL:-}" BREAK_GIT_ON_FAIL="${BREAK_GIT_ON_FAIL:-0}"; fi
     eval "$line" ) > "$W/restore_out.txt" 2>&1 || { cat "$W/restore_out.txt"; return 1; }
 }
 # 退回後要跟部署前一樣：HEAD 是舊版、舊的 build 產出在、session 沒被動
@@ -361,6 +370,36 @@ INJECT=1 FAKE_GIT_PARTIAL="$before" do_restore; rr=$?
 [ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ -z "$(git -C "$W/live" status --porcelain --untracked-files=no)" ] \
   && [ -e "$W/live/lib/built.js" ] && grep -q "已把 git 回到" "$W/restore_out.txt" && grep -q "已核對" "$W/restore_out.txt" \
   && ok T27 || { bad T27; cat "$W/restore_out.txt"; echo "HEAD $(head_of) 應為 $after_head"; }
+
+echo "== T28 大沈 12/22 第四輪反例 1：退回前工作樹有未暫存修改（狀態文字同為 M、內容不同）：要在動手前停，修改原封保留"
+setup_repo; reset_pm2; push_change "code" 'echo u > src/a.js'; touch "$W/pm2_fail_reload"
+rc=$(run); after_head="$(head_of)"
+echo "人工改的第二版" > "$W/live/src/a.js"; h1="$(git -C "$W/live" hash-object src/a.js)"
+do_restore; rr=$?
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ "$(git -C "$W/live" hash-object src/a.js)" = "$h1" ] \
+  && grep -q "未提交的修改" "$W/restore_out.txt" && ! ls -d "$W/live"/.restore-* >/dev/null 2>&1 && [ -e "$W/live/lib/built.js" ] \
+  && ok T28 || { bad T28; cat "$W/restore_out.txt"; }
+
+echo "== T29 同上，但修改已暫存（索引不乾淨）：一樣停，索引和工作樹都原封保留"
+setup_repo; reset_pm2; push_change "code" 'echo v > src/a.js'; touch "$W/pm2_fail_reload"
+rc=$(run); after_head="$(head_of)"
+echo "暫存版" > "$W/live/src/a.js"; git -C "$W/live" add src/a.js; echo "工作樹版" > "$W/live/src/a.js"
+hi="$(git -C "$W/live" rev-parse :src/a.js)"; hw="$(git -C "$W/live" hash-object src/a.js)"
+do_restore; rr=$?
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ "$(git -C "$W/live" rev-parse :src/a.js)" = "$hi" ] \
+  && [ "$(git -C "$W/live" hash-object src/a.js)" = "$hw" ] && grep -q "未提交的修改" "$W/restore_out.txt" \
+  && ok T29 || { bad T29; cat "$W/restore_out.txt"; }
+
+echo "== T30 大沈 12/22 第四輪反例 2：放入失敗後 git 查詢回 128、輸出空白：不能說「已核對」、不能 reset，要說無法確認並留兩份位置"
+setup_repo; reset_pm2; push_change "code" 'echo w > src/a.js'; touch "$W/pm2_fail_reload"
+rc=$(run); after_head="$(head_of)"; rm -f "$W/git_query_broken" "$W/git_reset_calls"
+INJECT=1 BREAK_GIT_ON_FAIL=1 FAIL_MV='/\.restore-[0-9-]+/lib$' do_restore; rr=$?
+rm -f "$W/git_query_broken"
+[ "$rc" != 0 ] && [ "$rr" != 0 ] && [ "$(head_of)" = "$after_head" ] && [ ! -e "$W/git_reset_calls" ] \
+  && grep -q "無法確認 Git 狀態" "$W/restore_out.txt" && ! grep -q "已核對" "$W/restore_out.txt" \
+  && grep -q "備份版在 .*\.restore-" "$W/restore_out.txt" && grep -q "新版在 .*\.replaced-" "$W/restore_out.txt" \
+  && grep -q "有東西沒回到退回前" "$W/restore_out.txt" \
+  && ok T30 || { bad T30; cat "$W/restore_out.txt"; [ -e "$W/git_reset_calls" ] && echo "reset 被呼叫：$(cat "$W/git_reset_calls")"; }
 
 echo ""
 echo "結果：PASS $pass、FAIL $failn"
