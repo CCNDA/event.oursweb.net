@@ -151,6 +151,9 @@ export function eventJsonLd (post) {
     location = { '@type': 'VirtualLocation', url: post.url }
     mode = 'https://schema.org/OnlineEventAttendanceMode'
   }
+  // location 是 Google 活動複合式結果的必填欄位：地點、連結都沒有就整段不出
+  // （12/22 Search Console「location 欄位未填」嚴重問題），免得被判無效項目
+  if (!location) return null
 
   let offers = null
   if (facts.fee && facts.offerCurrency) {

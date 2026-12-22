@@ -104,13 +104,18 @@ describe('SEO：活動 JSON-LD', function () {
     expect(ld.organizer.name).to.equal('發布者')
     expect(ld.image).to.deep.equal([SITE_BASE + '/images/oursevents@2x.png'])
   })
-  it('沒有地點、有 http 連結 → 線上活動；都沒有 → 不放 location', function () {
+  it('沒有地點、有 http 連結 → 線上活動；都沒有 → 不出活動 JSON-LD（location 必填）', function () {
     const online = eventJsonLd(Object.assign({}, POST, { place: null, address: null }))
     expect(online.location).to.deep.equal({ '@type': 'VirtualLocation', url: 'https://example.org/x' })
     expect(online.eventAttendanceMode).to.equal('https://schema.org/OnlineEventAttendanceMode')
-    const none = eventJsonLd(Object.assign({}, POST, { place: null, address: null, url: 'javascript:alert(1)' }))
-    expect(none).to.not.have.property('location')
-    expect(none).to.not.have.property('eventAttendanceMode')
+    expect(eventJsonLd(Object.assign({}, POST, { place: null, address: null, url: 'javascript:alert(1)' }))).to.equal(null)
+    expect(eventJsonLd(Object.assign({}, POST, { place: '', address: '', url: '' }))).to.equal(null)
+  })
+  it('活動頁沒有地點：不出活動 JSON-LD，但麵包屑照出', function () {
+    const detail = Object.assign({}, POST, { place: null, address: null, url: null })
+    const seo = pageSeo('/w/' + POST.id, { post: { detail } })
+    expect(seo.jsonLd).to.equal(null)
+    expect(seo.breadcrumbLd).to.be.a('string')
   })
   it('只有地點名稱沒有地址 → Place 不帶空的 address；座標缺一個不放 geo', function () {
     const ld = eventJsonLd(Object.assign({}, POST, { address: null, city: null, zipcode: null, country: null, lat: null }))
