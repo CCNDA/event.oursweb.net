@@ -138,3 +138,25 @@ describe('A5 列表日期與兩行標題', () => {
     expect(read('PostComponent.js')).to.not.contain('title-clamp')
   })
 })
+
+describe('上線前：app.css／app.js 網址帶版本（小布 12/22）', () => {
+  const nunjucks = require('nunjucks')
+  const env = new nunjucks.Environment(new nunjucks.FileSystemLoader(path.join(ROOT, 'views')), { autoescape: true })
+  const ctx = {
+    env: { NODE_ENV: 'production' },
+    assets: { hash: 'abc123', style: ['/assets/app.css'], script: ['/assets/app.js'] },
+  }
+  for (const name of ['index.html', 'admin.html']) {
+    it(name + ' 的 css／js 連結帶 ?v=建置雜湊', () => {
+      const html = env.render(name, ctx)
+      expect(html).to.contain('href="/assets/app.css?v=abc123"')
+      expect(html).to.contain('src="/assets/app.js?v=abc123"')
+    })
+  }
+  it('換建置雜湊網址就跟著換', () => {
+    const a = env.render('index.html', ctx)
+    const b = env.render('index.html', Object.assign({}, ctx, { assets: Object.assign({}, ctx.assets, { hash: 'def456' }) }))
+    expect(a).to.not.equal(b)
+    expect(b).to.contain('app.css?v=def456')
+  })
+})

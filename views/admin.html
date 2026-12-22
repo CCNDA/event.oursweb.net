@@ -9,7 +9,7 @@
     <meta name="author" content="中華基督教網路發展協會 Chinese Christian Network Development Association">
     {% if env.NODE_ENV == 'production' %}
     {% for style in assets.style %}
-    <link rel="stylesheet" href="{{ style }}" media="screen, projection">
+    <link rel="stylesheet" href="{{ style }}{% if assets.hash %}?v={{ assets.hash }}{% endif %}" media="screen, projection">
     {% endfor %}
     {% endif %}
     <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
@@ -30,7 +30,7 @@
     {% endif %}
     {% if env.NODE_ENV != 'debug' %}
     {% for script in assets.script %}
-    <script src="{{ script }}"></script>
+    <script src="{{ script }}{% if assets.hash %}?v={{ assets.hash }}{% endif %}"></script>
     {% endfor %}
     {% endif %}
     {% if siteVersion %}<div class="site-version" style="text-align:center;font-size:12px;color:#888;padding:12px 0 16px;">活動訊息佈告 v{{ siteVersion }}</div>{% endif %}
