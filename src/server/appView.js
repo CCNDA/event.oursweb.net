@@ -19,8 +19,8 @@ import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import { siteVersion } from 'src/server/version'
-import { pageSeo, sitemapXml } from 'src/server/seo'
-import { loadPublicForSitemap } from 'src/server/db/dao/posts/postsProvider'
+import { pageSeo, buildSitemaps, llmsTxt, decodeEntities } from 'src/server/seo'
+import { loadPublicForSitemap, loadUpcomingForLlms } from 'src/server/db/dao/posts/postsProvider'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
 
@@ -35,30 +35,71 @@ function stat(file) {
   }
 }
 
-// sitemap.xml 每次從資料庫產、存一小時（原本要人手動打 /sitemap/:key 才會產檔，正式站一直 404）
+// sitemap 每次從資料庫產、存一小時（原本要人手動打 /sitemap/:key 才會產檔，正式站一直 404）
+// 12/22 起 /sitemap.xml 是索引（sitemapindex），活動分檔在 /sitemap-events-N.xml（單檔 5 萬上限，12/21 已 49,986）
 const SITEMAP_TTL = 60 * 60 * 1000
-let sitemapCache = { xml: null, at: 0 }
-export function resetSitemapCache () { sitemapCache = { xml: null, at: 0 } }
+let sitemapCache = { maps: null, at: 0 }
+let llmsCache = { text: null, at: 0 }
+export function resetSitemapCache () {
+  sitemapCache = { maps: null, at: 0 }
+  llmsCache = { text: null, at: 0 }
+}
+
+// 產好（或拿快取）的 sitemap；資料庫讀不到而且沒有舊的 → null
+function* sitemaps () {
+  if (!sitemapCache.maps || Date.now() - sitemapCache.at > SITEMAP_TTL) {
+    try {
+      const posts = yield loadPublicForSitemap()
+      sitemapCache = { maps: buildSitemaps(posts), at: Date.now() }
+    } catch (err) {
+      // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
+    }
+  }
+  return sitemapCache.maps
+}
+
+const SITEMAP_PATH = /^\/(sitemap\.xml|sitemap-pages\.xml|sitemap-events-\d{1,6}\.xml)$/
 
 export default function(app) {
+  app.use(function* (next) {
+    const m = this.method === 'GET' || this.method === 'HEAD' ? SITEMAP_PATH.exec(this.path) : null
+    if (!m) {
+      yield next
+      return
+    }
+    const maps = yield* sitemaps()
+    if (!maps) {
+      this.status = 503
+      this.body = 'sitemap unavailable'
+      return
+    }
+    const xml = m[1] === 'sitemap.xml' ? maps.index : maps.files[m[1]]
+    if (!xml) {
+      this.status = 404
+      this.body = 'not found'
+      return
+    }
+    this.type = 'application/xml; charset=utf-8'
+    this.set('Cache-Control', 'public, max-age=3600')
+    this.body = xml
+  })
+
+  // /llms.txt：給 AI 爬蟲的站台說明（純文字 Markdown）；原本落到 SPA 回首頁 HTML（200 軟 404）
   app.use(
-    route.get('/sitemap.xml', function*() {
-      if (!sitemapCache.xml || Date.now() - sitemapCache.at > SITEMAP_TTL) {
+    route.get('/llms.txt', function*() {
+      if (!llmsCache.text || Date.now() - llmsCache.at > SITEMAP_TTL) {
+        let upcoming = []
         try {
-          const posts = yield loadPublicForSitemap()
-          sitemapCache = { xml: sitemapXml(posts), at: Date.now() }
+          upcoming = yield loadUpcomingForLlms(100)
         } catch (err) {
-          // 資料庫一時讀不到：有舊的就給舊的，沒有才 503（不要回空的 sitemap）
-          if (!sitemapCache.xml) {
-            this.status = 503
-            this.body = 'sitemap unavailable'
-            return
-          }
+          // 讀不到近期活動也照樣給站台說明（不列活動）；有舊的就用舊的
+          if (llmsCache.text) upcoming = null
         }
+        if (upcoming) llmsCache = { text: llmsTxt(upcoming), at: Date.now() }
       }
-      this.type = 'application/xml; charset=utf-8'
+      this.type = 'text/plain; charset=utf-8'
       this.set('Cache-Control', 'public, max-age=3600')
-      this.body = sitemapCache.xml
+      this.body = llmsCache.text
     })
   )
 
@@ -195,8 +236,12 @@ export default function(app) {
 
       const seo = pageSeo(location.pathname, store.getState())
 
+      // react-helmet 1.x 的 title 是數字實體（&#x6D3B;…）→ 還原成 UTF-8 原字，樣板 autoescape 再跳脫一次
+      const pageTitle = decodeEntities(head.title)
+
       this.body = nunjucks.render('index.html', {
         seo,
+        pageTitle,
         appString,
         assets,
         siteUrl,

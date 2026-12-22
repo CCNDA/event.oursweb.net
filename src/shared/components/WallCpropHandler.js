@@ -6,9 +6,7 @@ import * as AuthActions from '../actions/AuthActions'
 import * as PostActions from '../actions/PostActions'
 import { updateTitle } from '../actions/LocaleActions'
 import Helmet from 'react-helmet'
-import { PostPropArray } from 'shared/utils/forms'
-import { at } from 'lodash'
-import { originLocaleName } from 'shared/utils/locale-utils'
+import { PROP_KEYS } from 'shared/utils/event-facts'
 import connectI18n from 'shared/components/addon/connect-i18n'
 
 class WallCpropHandler extends Component {
@@ -43,9 +41,11 @@ class WallCpropHandler extends Component {
     resolver.resolve(this.postActions.cpropList, cprop, 0, 20)
   }
 
+  // 分類名用這次請求的 translator（_T），跟標題其他部分同一個語系（原本用全域 counterpart 的 PostPropArray，
+  // 伺服器端沒有 Accept-Language 時落到 en，爬蟲看到 Mission、Ceremony）
   getCardProp = (index) => {
-    const _lang = originLocaleName(this.props.defaultLocale)
-    return at(PostPropArray(_lang), index)
+    const key = PROP_KEYS[Number(index)]
+    return key ? this.props._T('form.post.prop.' + key) : ''
   }
 
   loadFunc = () => {

@@ -4,15 +4,17 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="x-ua-compatible" content="ie=edge" />
-  <title>{{ head.title | safe }}</title>
+  <title>{{ pageTitle }}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta property="fb:app_id" content="826505614102721" />
-  <meta property="og:title" content="{{ head.title | safe }}" />
+  <meta property="og:title" content="{{ pageTitle }}" />
   <meta property="og:url" content="{{ pageUrl }}" /> {{ head.meta | safe }}
   <meta name="author" content="中華基督教網路發展協會 Chinese Christian Network Development Association" />
   <meta name="description" content="{{ seo.description }}" />
   <link rel="canonical" href="{{ seo.canonical }}" />
   {% if seo.jsonLd %}<script type="application/ld+json">{{ seo.jsonLd | safe }}</script>{% endif %}
+  {% if seo.breadcrumbLd %}<script type="application/ld+json">{{ seo.breadcrumbLd | safe }}</script>{% endif %}
+  {% if seo.siteLd %}<script type="application/ld+json">{{ seo.siteLd | safe }}</script>{% endif %}
   <link rel="shortcut icon" href="/images/app/v3w/favicon.ico" type="image/x-icon" />
   <link rel="apple-touch-icon" href="/images/app/v3w/apple-touch-icon.png" />
   <link rel="apple-touch-icon" sizes="57x57" href="/images/app/v3w/apple-touch-icon-57x57.png" />

@@ -774,3 +774,35 @@ ul.fileList li>div:hover {
   overflow: hidden !important;
   text-overflow: ellipsis !important;
 }
+
+/* 活動頁「重點摘要」（AIO SEO，2026-12） */
+.event-facts {
+  margin: 1em 0;
+  padding: .8em 1em;
+  background: #f8f9fa;
+  border-left: 4px solid #f2711c;
+  border-radius: 4px;
+}
+.event-facts .event-facts-title {
+  font-size: 1.05em;
+  margin: 0 0 .4em;
+}
+.event-facts dl {
+  margin: 0;
+}
+.event-facts .event-facts-row {
+  display: flex;
+  padding: .15em 0;
+}
+.event-facts dt {
+  flex: 0 0 3em;
+  font-weight: bold;
+  color: #555;
+}
+.event-facts dd {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

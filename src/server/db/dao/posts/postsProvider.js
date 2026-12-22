@@ -718,14 +718,31 @@ exports.loadAllPostId = function *() {
 }
 
 // sitemap.xml 用：公開活動的 id 與最後修改時間（新的在前，最多 50000 則）
+// sitemap：全部公開活動，照 id 由小到大（分檔穩定：舊活動不會因為別則更新而換檔）；不再設 5 萬上限（改分檔）
 exports.loadPublicForSitemap = function *() {
   return yield Post.findAll({
     attributes: ['id', 'updated_at'],
-    order: [[ 'updated_at', 'DESC' ]],
+    order: [[ 'id', 'ASC' ]],
     where: {
       status: 0
     },
-    limit: 50000,
+    raw: true
+  })
+}
+
+// /llms.txt 的近期活動：公開、還沒結束（結束日 >= 台北今天 0 點），開始日近的在前
+exports.loadUpcomingForLlms = function *(limit) {
+  const now = new Date()
+  const taipeiMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
+    (now.getUTCHours() >= 16 ? 24 * 3600 * 1000 : 0))
+  return yield Post.findAll({
+    attributes: ['id', 'title', 'startDate', 'endDate', 'place', 'city', 'prop'],
+    order: [[ 'startDate', 'ASC' ], [ 'id', 'ASC' ]],
+    where: {
+      status: 0,
+      endDate: { [Op.gte]: taipeiMidnight }
+    },
+    limit: limit || 100,
     raw: true
   })
 }

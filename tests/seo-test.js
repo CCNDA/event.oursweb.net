@@ -202,21 +202,23 @@ describe('SEO：sitemap.xml', function () {
   it('GET /sitemap.xml：200、XML、只列公開活動（status 0）', function *() {
     const pub = yield post(0, '公開')
     const hidden = yield post(1, '下架')
-    const res = yield call(supertest(server).get('/sitemap.xml'))
+    // 12/22 起 /sitemap.xml 是索引、活動在分檔（AIO 1；完整測試在 tests/aio-seo-test.js）
+    const res = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(res.status).to.equal(200)
     expect(res.headers['content-type']).to.match(/^application\/xml/)
     expect(res.text).to.contain(`${SITE_BASE}/w/${hashids.encode(pub.id)}</loc>`)
     expect(res.text).to.not.contain(`/w/${hashids.encode(hidden.id)}</loc>`)
-    expect(res.text).to.contain(`<loc>${SITE_BASE}/</loc>`)
+    const pages = yield call(supertest(server).get('/sitemap-pages.xml'))
+    expect(pages.text).to.contain(`<loc>${SITE_BASE}/</loc>`)
   })
 
   it('一小時內重打用快取；清快取後才看到新活動', function *() {
     yield call(supertest(server).get('/sitemap.xml'))
     const later = yield post(0, '後來新增')
-    const cached = yield call(supertest(server).get('/sitemap.xml'))
+    const cached = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(cached.text).to.not.contain(`/w/${hashids.encode(later.id)}</loc>`)
     resetSitemapCache()
-    const fresh = yield call(supertest(server).get('/sitemap.xml'))
+    const fresh = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(fresh.text).to.contain(`/w/${hashids.encode(later.id)}</loc>`)
   })
 })
