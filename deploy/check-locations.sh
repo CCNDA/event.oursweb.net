@@ -4,6 +4,8 @@
 # 用法：deploy/check-locations.sh [資料庫名]   （預設 event）
 #   連線照 psql 慣例：PGHOST／PGPORT／PGUSER 環境變數，密碼放 ~/.pgpass（600），本程式不讀也不印密碼。
 #   例（vm08 排程，每天 07:10）：10 7 * * * cd /home/events && deploy/check-locations.sh >> ~/check-locations.log 2>&1
+#   裝前先用 env -i HOME=$HOME PATH=/usr/bin:/bin 模擬 cron 跑一次（走 socket 時 ~/.pgpass 主機欄寫 localhost）。
+#   誰讀：小芯每小時 :51 巡檢讀 ~/check-locations.log 最後一行（🔴／超過 26 小時沒新的一行就叫醒）。
 #
 # 輸出一行：
 #   OK  locations missing=0 dup=0 mismatch=0 orphan=0 deleted_post=0 srid_other=0
@@ -20,11 +22,14 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 sql="$here/sql/check_locations.sql"
 ts="$(date '+%Y-%m-%d %H:%M:%S %z')"
 
-out="$(psql -X -q -A -t -w -d "$db" -f "$sql" 2>/dev/null)"
+errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
+out="$(psql -X -q -A -t -w -d "$db" -f "$sql" 2>"$errf")"
 rc=$?
 line="$(printf '%s\n' "$out" | grep -E '^[0-9]+(\|[0-9]+){5}$' | tail -n 1)"
 if [[ $rc -ne 0 || -z "$line" ]]; then
-  echo "$ts 🔴 locations 檢查失敗（psql 結束碼 $rc）"
+  # psql 第一行錯誤一起寫進 log（psql 錯誤訊息不含密碼；只取 200 字、去掉換行）
+  first="$(grep -m 1 -v '^[[:space:]]*$' "$errf" | tr -d '\r' | cut -c1-200)"
+  echo "$ts 🔴 locations 檢查失敗（psql 結束碼 $rc）${first:+：$first}"
   exit 2
 fi
 

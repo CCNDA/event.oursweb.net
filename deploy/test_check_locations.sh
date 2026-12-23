@@ -18,6 +18,7 @@ cat > "$W/bin/psql" <<'SH'
 W="$(dirname "$(dirname "$0")")"
 printf '%s' "$*" > "$W/args"
 cat "$W/out" 2>/dev/null
+cat "$W/err" >&2 2>/dev/null
 exit "$(cat "$W/rc" 2>/dev/null || echo 0)"
 SH
 chmod +x "$W/bin/psql" "$W/d/check-locations.sh"
@@ -33,12 +34,13 @@ run $'0|0|0|0|0|0\n' 0
 run $'12|0|3|0|0|0\n' 0
 [[ $RC -eq 1 && "$OUT" == *"🔴 locations missing=12 dup=0 mismatch=3"* ]] && ok "T2 有缺 → 🔴、結束碼 1、數字照欄位" || bad "T2 rc=$RC out=$OUT"
 
+t3=0
 for i in 1 2 3 4 5 6; do
   v=(0 0 0 0 0 0); v[$((i-1))]=1
   run "$(IFS='|'; echo "${v[*]}")"$'\n' 0
-  [[ $RC -eq 1 ]] || { bad "T3 第 $i 欄=1 沒判 🔴（rc=$RC）"; continue; }
+  [[ $RC -eq 1 ]] || { bad "T3 第 $i 欄=1 沒判 🔴（rc=$RC）"; t3=1; }
 done
-ok "T3 六欄任一不是 0 都判 🔴"
+[[ $t3 -eq 0 ]] && ok "T3 六欄任一不是 0 都判 🔴"
 
 run '' 2
 [[ $RC -eq 2 && "$OUT" == *"🔴 locations 檢查失敗"* ]] && ok "T4 連不上 → 🔴 檢查失敗、結束碼 2" || bad "T4 rc=$RC out=$OUT"
@@ -57,6 +59,11 @@ grep -q -- '-d event ' "$W/args" && grep -q -- ' -w ' "$W/args" && ok "T8 預設
 
 run $'0|0|0|0|0|0\n' 0 my_db
 grep -q -- '-d my_db ' "$W/args" && ok "T9 指定庫名照傳" || bad "T9 args=$(cat "$W/args")"
+
+printf '\npsql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: fe_sendauth: no password supplied\nsecond line\n' > "$W/err"
+run '' 2
+rm -f "$W/err"
+[[ $RC -eq 2 && "$OUT" == *"：psql: error: connection to server"*"no password supplied"* && "$OUT" != *"second line"* ]] && ok "T10 失敗時把 psql 第一行錯誤寫進輸出（只一行）" || bad "T10 rc=$RC out=$OUT"
 
 # 實跑 SQL 偵測（選用）
 if [[ -n "${PGTEST_DB:-}" ]]; then

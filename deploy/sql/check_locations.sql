@@ -1,6 +1,6 @@
 -- 活動網：每日核對 locations（附近清單只查這張表）。只讀，一行輸出：
 --   missing|dup|mismatch|orphan|deleted_post|srid_other
--- missing      沒刪除、有合法經緯度、不是 (0,0) 卻沒有 locations 的活動
+-- missing      沒刪除、有合法經緯度、不是 (0,0) 卻沒有 locations（或那列 geometry 是 NULL）的活動
 -- dup          一篇活動兩列以上
 -- mismatch     locations 座標跟活動 lat／lng 不一樣（活動改了位置沒同步）
 -- orphan       locations 指到不存在的活動
@@ -13,7 +13,7 @@ SELECT
   (SELECT count(*) FROM posts p
     WHERE p.deleted_at IS NULL AND p.lat IS NOT NULL AND p.lng IS NOT NULL
       AND p.lat BETWEEN -90 AND 90 AND p.lng BETWEEN -180 AND 180 AND NOT (p.lat = 0 AND p.lng = 0)
-      AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.post_id = p.id AND l.deleted_at IS NULL))
+      AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.post_id = p.id AND l.deleted_at IS NULL AND l.geometry IS NOT NULL))
   || '|' ||
   (SELECT count(*) FROM (SELECT post_id FROM locations WHERE deleted_at IS NULL GROUP BY post_id HAVING count(*) > 1) x)
   || '|' ||
