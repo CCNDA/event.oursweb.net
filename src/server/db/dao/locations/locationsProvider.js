@@ -55,9 +55,32 @@ exports.destroy = function* (postId) {
       postId: postId
     }
   })
+  if (!location) return null
   return yield location.destroy({
     force: true
   })
+}
+
+/* 活動的 lat/lng → locations 用的 [lng, lat]；不是有效經緯度回 null */
+const pointFrom = exports.pointFrom = function (lat, lng) {
+  if (lat === null || lat === undefined || lng === null || lng === undefined || lat === '' || lng === '') return null
+  const la = Number(lat)
+  const ln = Number(lng)
+  if (!isFinite(la) || !isFinite(ln)) return null
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return null
+  if (la === 0 && ln === 0) return null
+  return [ln, la]
+}
+
+/* 新增／修改活動後同步 locations（附近清單只查這張表）。只在 PostGIS 有用；
+   回傳 'skip'（不是 postgres 或沒有有效經緯度）或寫入結果。錯誤往外丟，呼叫端記 log。 */
+exports.syncPost = function* (postId, lat, lng) {
+  const { dialect } = models.sequelize.options
+  if (dialect !== 'postgres') return 'skip'
+  if (!isFinite(+postId)) return 'skip'
+  const point = pointFrom(lat, lng)
+  if (!point) return 'skip'
+  return yield exports.createOrUpdate(postId, { geometry: point })
 }
 
 /* eslint-disable max-len, camelcase */
