@@ -74,4 +74,17 @@ describe('會員改自己資料：只收名字和密碼', function () {
     const r = yield* row()
     expect(yield bcrypt.compare('newpass456', r.passwd)).to.equal(true)
   })
+
+  it('被後台停用的會員拿原本的 token 打自己的資料 → 401', function *() {
+    yield models.users.update({ status: 1 }, { where: { id: member.id } })
+    const res = yield call(supertest(server).get('/api/v1/users/' + hashids.encode(member.id)).set('Authorization', token))
+    expect(res.status).to.equal(401)
+  })
+
+  it('被停用的會員送 status 0 也解除不了停用', function *() {
+    yield models.users.update({ status: 1 }, { where: { id: member.id } })
+    yield call(supertest(server).put('/api/v1/users/' + hashids.encode(member.id)).set('Authorization', token).send({ status: 0, password: 'secret123', passwordCheck: 'secret123' }))
+    const r = yield* row()
+    expect(r.status).to.equal(1)
+  })
 })

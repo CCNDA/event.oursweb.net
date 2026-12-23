@@ -27,14 +27,18 @@ const strategy = new JwtStrategy(opts, function (payload, done) {
 
       if (!user) {
         throw new Error('no user')
-      } else {
-        return user
       }
+      // 會員被後台停用（status 不是 0）時，手上的 token 也不能再用（2026-12-24）
+      if (!payload.isAdmin && +user.status !== 0) {
+        return false
+      }
+      return user
     } catch (err) {
       throw new Error(err)
     }
   })
   .then(function (user) {
+    if (!user) return done(null, false, payload)
     return done(null, user, payload)
   })
   .catch(function (err) {
