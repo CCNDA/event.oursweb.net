@@ -206,6 +206,8 @@ export function parseFee (text, country) {
     if (NOT_FREE.test(t)) return null
     return /免費|不收費|免收費|免報名費/.test(t) ? { free: true } : null
   }
+  // 有金額又有「免費」（200元，新朋友免費）：只給一個價錢會漏掉免費那檔 → 寧可不給（小布 12/22，Asana 1221761359507731）
+  if (/免費|不收費|免收費|免報名費/.test(t)) return null
   const values = amounts.map((a) => a.n).filter((n, i, arr) => arr.indexOf(n) === i)
   if (values.length !== 1 || values[0] <= 0) return null
   if (allNums.some((n) => n !== values[0])) return null
