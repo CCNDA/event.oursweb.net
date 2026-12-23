@@ -108,6 +108,15 @@ describe('B3／B5：整頁（真的 API＋appView）', function () {
     }
   })
 
+  it('B3：404 頁標題跟著介面語言（簡中、英文不會看到繁中）', function *() {
+    const cases = [['en', 'Page not found｜OursEvents'], ['zh-hant-cn', '找不到这个页面｜活动讯息布告'], ['zh-TW', '找不到這個頁面｜活動訊息佈告']]
+    for (const [lang, want] of cases) {
+      const res = yield call(supertest(server).get('/no-such-path/abc').set('Accept-Language', lang))
+      expect(res.status, lang).to.equal(404)
+      expect(titleOf(res.text), lang).to.equal(want)
+    }
+  })
+
   it('B3：正常頁不受影響（首頁、行事曆、今日、分類、附近、存在的活動都 200、沒有 noindex）', function *() {
     const p = yield* post({})
     const urls = ['/', '/home', '/w/cal', '/w/today', '/w/cprop', '/w/cprop/1', '/nearby', '/search', '/w/' + hashids.encode(p.id)]
