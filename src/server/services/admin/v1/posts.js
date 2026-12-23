@@ -7,8 +7,11 @@ import db from 'src/server/db'
 import queryType from 'query-types'
 import { each } from 'lodash'
 import co from 'co'
+// 後台 PUT 用 moment 轉日期，但從來沒 import：PUT 一律在這裡丟 ReferenceError、回 403（2016 起；12/24 補 locations 同步時測出）
+import moment from 'moment'
 
 const Post = db.posts
+const Location = db.locations
 
 export default new Resource('posts', {
   index: [ RestAuth, function *(next) {
@@ -151,6 +154,13 @@ export default new Resource('posts', {
         body.address = userinfo.address
       } catch (err) {/* no userinfo */}
       const post = yield Post.update(this.params.post, body)
+
+      if (post.id) {
+        try {
+          // 後台改活動也要同步 locations（附近清單只查那張表）；用存檔後的經緯度，跟會員修改（v1 posts.js）同一套
+          yield Location.syncPost(post.id, post.lat, post.lng)
+        } catch (err) { console.error('[locations] 後台修改活動更新地點失敗 post#' + post.id, err.message) }
+      }
 
       this.type = 'json'
       this.status = 201
