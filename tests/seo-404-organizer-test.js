@@ -58,7 +58,9 @@ describe('SEO：pageSeo 找不到活動', function () {
     expect(seo.jsonLd).to.equal(null)
   })
   it('API 其他錯誤（403＝讀資料庫出錯、連不上）→ 503（一時故障不要被當成不存在）', function () {
-    expect(pageSeo('/w/' + hid, { post: { detail: { prop: 0 }, detailStatus: 403 } }).status).to.equal(503)
+    const seo = pageSeo('/w/' + hid, { post: { detail: { prop: 0 }, detailStatus: 403 } })
+    expect(seo.status).to.equal(503)
+    expect(seo.robots).to.equal(null) // 一時故障不出 noindex（小雙 12/23 審）
   })
   it('固定頁 /w/cal 不受影響（detailStatus 是 null）', function () {
     const seo = pageSeo('/w/cal', { post: { detail: {}, detailStatus: null } })
@@ -181,6 +183,7 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
     expect(res.status).to.equal(503)
     expect(titleOf(res.text)).to.equal('活動訊息佈告 OursEvents')
+    expect(res.text).to.not.contain('name="robots"')
   })
 
   it('固定頁 /w/cal、/w/today 照舊 200、沒有 noindex', function *() {

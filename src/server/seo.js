@@ -366,7 +366,8 @@ export function pageSeo (pathname, state) {
   // detailStatus 只有活動頁（PostDetailHandler 的 show）會設，/w/cal 等固定頁一直是 null
   if (m && typeof detailStatus === 'number' && detailStatus !== 200) {
     out.canonical = null
-    out.robots = 'noindex'
+    // noindex 只給 404：503 是一時故障，別讓爬蟲在那時讀到 noindex（小雙 12/23 審 e3071a4）
+    out.robots = detailStatus === 404 ? 'noindex' : null
     // 404：API 說沒有這則（含不是合法 hid 的網址）；其他（API 讀資料庫出錯 403、連不上）→ 503 請爬蟲晚點再來，不要因為一時故障被移出索引
     out.status = detailStatus === 404 ? 404 : 503
   }
