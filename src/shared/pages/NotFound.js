@@ -10,7 +10,7 @@ export default class NotFound extends Component {
     return (
       <main className="ui stackable page grid">
         <Helmet title="找不到這個頁面｜活動訊息佈告" />
-        <div className="column">
+        <div className="sixteen wide column">
           <div className="ui segment">
             <h1>找不到這個頁面</h1>
             <p>網址可能打錯了，或是這個頁面已經不在了。</p>
