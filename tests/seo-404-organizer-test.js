@@ -13,6 +13,7 @@ import services from 'src/server/services'
 import hashids from 'src/shared/utils/hashids-plus'
 import LOCAL_PATH from 'src/shared/utils/localpath'
 import appView, { resetSitemapCache } from 'src/server/appView'
+import postsProvider from 'src/server/db/dao/posts/postsProvider'
 import { eventJsonLd, pageSeo, SITE_BASE } from 'src/server/seo'
 
 const REAL = require('./fixtures/aio-real-posts.json').posts
@@ -182,8 +183,19 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     apiDown = true
     const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
     expect(res.status).to.equal(503)
+    expect(res.headers['retry-after']).to.equal('600') // 請爬蟲 10 分鐘後再來（小布 12/23）
     expect(titleOf(res.text)).to.equal('活動訊息佈告 OursEvents')
     expect(res.text).to.not.contain('name="robots"')
+  })
+
+  it('404、200 不帶 Retry-After', function *() {
+    const p = yield* post({})
+    let res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
+    expect(res.status).to.equal(200)
+    expect(res.headers['retry-after']).to.equal(undefined)
+    res = yield call(supertest(server).get('/w/' + hashids.encode(99999)))
+    expect(res.status).to.equal(404)
+    expect(res.headers['retry-after']).to.equal(undefined)
   })
 
   it('固定頁 /w/cal、/w/today 照舊 200、沒有 noindex', function *() {
@@ -192,5 +204,33 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
       expect(res.status, u).to.equal(200)
       expect(res.text, u).to.not.contain('name="robots"')
     }
+  })
+})
+
+describe('postsProvider.load：hid 解出的 id 不是正的安全整數 → 不查資料庫、回空（Asana 1221789997044168）', function () {
+  const origDecode = hashids.decode
+  const origFindOne = models.posts.findOne
+  let queried
+  beforeEach(function () {
+    queried = 0
+    models.posts.findOne = function () { queried++; return Promise.resolve(null) }
+  })
+  afterEach(function () {
+    hashids.decode = origDecode
+    models.posts.findOne = origFindOne
+  })
+  // 超過 2^53（超長 hid）、帶小數（不是 BASEID 倍數）、0、負數、NaN
+  ;[Math.pow(2, 60), Number.MAX_SAFE_INTEGER + 2, 1.5, 0, -3, NaN].forEach((bad) => {
+    it('id = ' + bad + ' → {}，沒有查資料庫', function *() {
+      hashids.decode = () => bad
+      const r = yield postsProvider.load('x')
+      expect(r).to.deep.equal({})
+      expect(queried).to.equal(0)
+    })
+  })
+  it('正常 id 照查', function *() {
+    hashids.decode = () => 42
+    yield postsProvider.load('x')
+    expect(queried).to.equal(1)
   })
 })

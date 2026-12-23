@@ -263,6 +263,8 @@ export default function(app) {
         siteVersion: siteVersion(),
       })
       if (seo.status) this.status = seo.status
+      // 一時故障：請爬蟲 10 分鐘後再來，別一直回頭重抓（小布 12/23 審 1.5.1 建議）
+      if (seo.status === 503) this.set('Retry-After', '600')
 
       resolver.clear()
     }

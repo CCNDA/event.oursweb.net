@@ -147,6 +147,10 @@ describe('AIO 2：offers（真資料）', function () {
       ['非免費，請洽主辦單位', '台灣', null],
       ['不免費，詳見簡章', '台灣', null],
       ['免費停車，入場費另計', '台灣', null],
+      // 有金額又有免費：只給一個價錢會漏掉免費那檔（小布 12/22）
+      ['200元，新朋友免費', '台灣', null],
+      ['學生免費，社會人士 300 元', '台灣', null],
+      ['HK$100（長者不收費）', '香港', null],
       // 原本就對的照樣對
       ['2300元，2027/1/4止', '台灣', { price: 2300, currency: 'TWD' }],
       ['HK$2,430', '香港', { price: 2430, currency: 'HKD' }],
@@ -448,9 +452,12 @@ describe('AIO 2／5：「【時間】14:00」括號後沒冒號（小布 12/22 �
       expect(facts(id).fee, id).to.deep.equal({ free: true })
     }
   })
-  it('【費用】200元，新朋友免費 → 200 TWD；【對象】有讀到', function () {
+  it('【費用】200元，新朋友免費 → 有金額又有免費，不給 offers；【對象】有讀到', function () {
     const f = facts('E5ADKsb3')
-    expect(f.fee).to.deep.equal({ price: 200, currency: 'TWD' })
+    expect(f.fee).to.equal(null)
+    expect(f.offerCurrency).to.equal(null)
+    expect(eventJsonLd(real('E5ADKsb3')).offers).to.equal(undefined)
+    expect(row(f, '費用')).to.contain('新朋友免費')   // 畫面照樣顯示原文
     expect(row(f, '對象')).to.equal('小五至大專學生')
   })
   it('【費用】兩種價錢 → 不給 offers；多天活動不硬加時刻', function () {

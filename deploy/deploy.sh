@@ -73,12 +73,26 @@ main() {
     if [[ "|$2|" == *"|$c|"* ]]; then printf 'OK   %-24s -> %s  %s\n' "$1" "$c" "$3"
     else printf '!!   %-24s -> %s（期望 %s）  %s\n' "$1" "$c" "$2" "$3"; fail=1; fi
   }
+  # 擋的路徑：4xx／5xx＝擋下。2xx 再看內容：這站是 SPA，找不到的網址一律回首頁 HTML 200（12/23 1.4.0 實跑 6 條全誤報）。
+  # 回的是「text/html＋有 <div id=\"app\">＋有頁尾 site-version」＝本站樣板產生的 SPA 頁，不是檔案內容 → 不算外露；
+  # 其他 2xx（text/plain、octet-stream、json、沒有樣板記號的 HTML）一律當外露。3xx 照舊當外露。
+  # 不比雜湊：SPA 頁每次的 react id、og:url、canonical 都不一樣（12/24 實測同一網址打兩次雜湊就不同）。
   check_blocked() {
-    local c; c="$(code "$1")"
+    local out c ct f
+    f="$(mktemp)"
+    out="$(curl -s -o "$f" -m 20 -w '%{http_code} %{content_type}' -H "$H" "${BASE}$1" || true)"
+    c="${out%% *}"; ct="${out#"$c"}"; ct="${ct# }"
     case "$c" in
-      2??|3??) printf '!!   %-24s -> %s 被服務到了！  %s\n' "$1" "$c" "$2"; fail=1 ;;
-      *)       printf 'OK   %-24s -> %s 已擋下  %s\n' "$1" "$c" "$2" ;;
+      2??)
+        if [[ "$ct" == text/html* ]] && grep -q '<div id="app">' "$f" && grep -q 'class="site-version"' "$f"; then
+          printf 'OK   %-24s -> %s 是 SPA 找不到頁（本站樣板），不是檔案內容  %s\n' "$1" "$c" "$2"
+        else
+          printf '!!   %-24s -> %s %s 被服務到了！  %s\n' "$1" "$c" "${ct:-（沒有 Content-Type）}" "$2"; fail=1
+        fi ;;
+      3??) printf '!!   %-24s -> %s 被服務到了！  %s\n' "$1" "$c" "$2"; fail=1 ;;
+      *)   printf 'OK   %-24s -> %s 已擋下  %s\n' "$1" "$c" "$2" ;;
     esac
+    rm -f "$f"
   }
   # pm2 jlist → 「id 狀態 重啟次數」，只列 events
   pm2_rows() { "$PM2" jlist 2>/dev/null | node -e '

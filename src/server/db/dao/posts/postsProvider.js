@@ -48,7 +48,9 @@ exports.create = function *(post) {
 
 exports.load = function *(hid) {
   const id = +hashids.decode(hid)
-  if (!isFinite(id)) return {}
+  // 只收正的安全整數：超長 hid 解出超過 2^53 或帶小數的 id，Postgres 查詢會拋錯 → 403 → 頁面 503（應該 404）
+  // posts.id 是 BIGINT；JS 超過 Number.MAX_SAFE_INTEGER 已經不精確，正式站 id 遠小於此（Asana 1221789997044168）
+  if (!Number.isSafeInteger(id) || id <= 0) return {}
 
   return yield Post.findOne({
     where: { id: id, status: 0 },
