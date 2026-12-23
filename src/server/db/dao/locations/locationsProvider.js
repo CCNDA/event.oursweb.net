@@ -108,6 +108,7 @@ exports.nearBy = function* (limit, pattern) {
   const todayStart = moment().startOf('day').utc().format('YYYY-MM-DD HH:mm:ss.SSS Z')
 
   /* 所有值都走 bind（PostgreSQL 參數），SQL 字串裡不放任何外來的值。
+     原生 SQL 不套 paranoid：已刪的活動、軟刪的 locations 要自己排除（Asana 1221800654139652）。
      Thanks to http://gis.stackexchange.com/questions/41242/how-to-find-the-nearest-point-from-poi-in-postgis */
   const sql = `SELECT posts.id,
                       posts.title,
@@ -123,6 +124,8 @@ exports.nearBy = function* (limit, pattern) {
                WHERE ST_DWithin(geometry, poi, $dist::float8)
                      AND posts.end_date >= $todayStart::timestamptz
                      AND posts.status = $status::int
+                     AND posts.deleted_at IS NULL
+                     AND locations.deleted_at IS NULL
                ORDER BY ST_Distance(geometry, poi)
                LIMIT $limit::int;`
 

@@ -70,6 +70,12 @@ describe('locations：nearBy 送出的 SQL', function () {
     ;['$lng', '$lat', '$dist', '$todayStart', '$status', '$limit'].forEach((v) => expect(sql).to.contain(v))
     expect(res).to.deep.equal([{ postId: 1, startDate: 'x' }])
   })
+  it('排除已刪的活動與軟刪的 locations（原生 SQL 不套 paranoid）', function *() {
+    yield db.locations.nearBy(20, { lat: 25, lng: 121, dist: 1000 })
+    const where = calls[0].sql.split(/\bWHERE\b/)[1].split(/\bORDER BY\b/)[0]
+    expect(where).to.match(/AND\s+posts\.deleted_at\s+IS\s+NULL/)
+    expect(where).to.match(/AND\s+locations\.deleted_at\s+IS\s+NULL/)
+  })
   it('不合格參數 → 不查資料庫、回空', function *() {
     expect(yield db.locations.nearBy(20, { lat: '25,0', lng: 121, dist: 1000 })).to.deep.equal({})
     expect(yield db.locations.nearBy(20, { lat: 25, lng: 121, dist: '1000)' })).to.deep.equal({})
