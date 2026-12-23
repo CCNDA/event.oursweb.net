@@ -14,7 +14,7 @@ async function fetch (year, month) {
   return new Promise((resolve, reject) => {
     const token = getToken()
     const user = jwtDecode(token)
-    if (!user || !user.isAdmin) reject('invalid token')
+    if (!user || !user.isAdmin) return reject('invalid token')
 
     request
       .get(LOCAL_PATH + '/api/admin/v1/statistics')

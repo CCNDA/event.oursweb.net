@@ -18,7 +18,7 @@ async function fetchAll (offset, limit, start, end, keyword, status) {
   return new Promise((resolve, reject) => {
     const token = getToken()
     const user = jwtDecode(token)
-    if (!user || !user.isAdmin) reject('invalid token')
+    if (!user || !user.isAdmin) return reject('invalid token')
 
     request
       .get(LOCAL_PATH + '/api/admin/v1/posts')
@@ -44,7 +44,7 @@ async function fetchAll (offset, limit, start, end, keyword, status) {
 async function send (form, token) {
   return new Promise((resolve, reject) => {
     const user = jwtDecode(token)
-    if (!user || !user.isAdmin) reject('invalid token')
+    if (!user || !user.isAdmin) return reject('invalid token')
     request
       .post('/api/admin/v1/posts')
       .set('Accept', 'application/json')

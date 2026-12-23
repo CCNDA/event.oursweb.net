@@ -201,6 +201,118 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield bcrypt.compare('newpass789', stored)).to.equal(true)
   })
 
+  it('刪除時資料庫出錯：回 500 與固定文字，不把原始錯誤（SQL）放進回應', function *() {
+    const orig = db.admins.destroy
+    db.admins.destroy = function *() {
+      const err = new Error('SQLITE_ERROR: near "DELETE FROM `admins`": syntax error')
+      err.name = 'SequelizeDatabaseError'
+      err.sql = 'DELETE FROM `admins` WHERE `id` = 2'
+      throw err
+    }
+    let res
+    try {
+      res = yield call(supertest(server).delete('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a)))
+    } finally {
+      db.admins.destroy = orig
+    }
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '刪除失敗，請稍後再試' } ] })
+    expect(JSON.stringify(res.body)).to.not.match(/SQL|DELETE FROM|Sequelize/)
+    expect(yield statusOf('b@example.com')).to.equal(0)
+  })
+
+  // 2026-12-18 大沈審查（票 1221545457963170）：create／show／update 也不可把原始例外放進回應，
+  // 內部日誌只記錯誤類別與代碼，不記 message（可能含 SQL 與欄位值）
+  function dbError () {
+    const err = new Error('SQLITE_ERROR: near "UPDATE `admins` SET `email`=\'leak@example.com\'": syntax error')
+    err.name = 'SequelizeDatabaseError'
+    err.sql = 'UPDATE `admins` SET `email`=\'leak@example.com\''
+    err.parent = { code: 'SQLITE_ERROR' }
+    return err
+  }
+
+  function *withStub (name, fn, body) {
+    const orig = db.admins[name]
+    const origErr = console.error
+    const logged = []
+    db.admins[name] = fn
+    console.error = (...args) => { logged.push(args.join(' ')) }
+    try {
+      return { res: yield body(), logged }
+    } finally {
+      db.admins[name] = orig
+      console.error = origErr
+    }
+  }
+
+  function expectNoLeak (res, logged) {
+    expect(JSON.stringify(res.body)).to.not.match(/SQL|UPDATE|INSERT|SELECT|Sequelize|leak@example\.com/)
+    expect(logged.join('\n')).to.not.match(/UPDATE|INSERT|SELECT|leak@example\.com/)
+    expect(logged.join('\n')).to.match(/SequelizeDatabaseError SQLITE_ERROR/)
+  }
+
+  it('新增時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('create', function *() { throw dbError() }, () =>
+      call(supertest(server).post('/api/admin/v1/admins')
+        .set('Authorization', tokenOf(a))
+        .send({ email: 'c@example.com', password: 'secret123' })))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '新增失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('新增重複 Email：回 409 與固定提示（不是原始 Sequelize 錯誤）', function *() {
+    const res = yield call(supertest(server).post('/api/admin/v1/admins')
+      .set('Authorization', tokenOf(a))
+      .send({ email: 'b@example.com', password: 'secret123' }))
+    expect(res.status).to.equal(409)
+    expect(res.body).to.deep.equal({ errors: [ { message: '這個 Email 已經有管理者使用' } ] })
+  })
+
+  it('新增時欄位驗證錯誤照舊回 200＋驗證結果（不受本次修改影響）', function *() {
+    const res = yield call(supertest(server).post('/api/admin/v1/admins')
+      .set('Authorization', tokenOf(a))
+      .send({ email: 'not-an-email', password: 'secret123' }))
+    expect(res.status).to.equal(200)
+    expect(res.body).to.be.an('array')
+    expect(res.body[0].field).to.equal('email')
+  })
+
+  it('讀取時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('load', function *() { throw dbError() }, () =>
+      call(supertest(server).get('/api/admin/v1/admins/' + hashids.encode(a.id))
+        .set('Authorization', tokenOf(a))))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '讀取失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('讀取別人的資料：回 404 與固定文字', function *() {
+    const res = yield call(supertest(server).get('/api/admin/v1/admins/' + hashids.encode(b.id))
+      .set('Authorization', tokenOf(a)))
+    expect(res.status).to.equal(404)
+    expect(res.body).to.deep.equal({ errors: [ { message: '找不到這位管理者' } ] })
+  })
+
+  it('修改時資料庫出錯：回 500 與固定文字，回應與日誌都不含原始錯誤', function *() {
+    const { res, logged } = yield* withStub('update', function *() { throw dbError() }, () =>
+      call(supertest(server).put('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a))
+        .send({ name: 'bb' })))
+    expect(res.status).to.equal(500)
+    expect(res.body).to.deep.equal({ errors: [ { message: '更新失敗，請稍後再試' } ] })
+    expectNoLeak(res, logged)
+  })
+
+  it('刪除時資料庫出錯：日誌只記類別與代碼', function *() {
+    const { res, logged } = yield* withStub('destroy', function *() { throw dbError() }, () =>
+      call(supertest(server).delete('/api/admin/v1/admins/' + hashids.encode(b.id))
+        .set('Authorization', tokenOf(a))))
+    expect(res.status).to.equal(500)
+    expectNoLeak(res, logged)
+  })
+
   it('批次停用中途失敗：全部復原、回 500', function *() {
     const c = yield makeAdmin('c@example.com')
     const d = yield makeAdmin('d@example.com')
@@ -225,6 +337,52 @@ describe('admin: 指定／取消管理者', function () {
     expect(yield statusOf('b@example.com')).to.equal(0)
     expect(yield statusOf('c@example.com')).to.equal(0)
     expect(yield statusOf('d@example.com')).to.equal(0)
+  })
+
+  // 2026-12-19 大沈審查附註：復原交易本身也失敗時，不可回「已全部復原」
+  it('批次停用中途失敗、復原也失敗：回 500，訊息不說「已全部復原」，日誌不含原始訊息', function *() {
+    const c = yield makeAdmin('c@example.com')
+    const origUpdate = db.admins.update
+    const origTx = models.sequelize.transaction
+    const origErr = console.error
+    const logged = []
+    let calls = 0
+    db.admins.update = function *(...args) {
+      calls += 1
+      if (calls === 2) throw new Error('simulated failure')
+      return yield origUpdate(...args)
+    }
+    models.sequelize.transaction = function () {
+      return origTx.apply(this, arguments).then((tx) => {
+        const realRollback = tx.rollback.bind(tx)
+        tx.rollback = function () {
+          return realRollback().then(() => {
+            const e = new Error('rollback failed: connection lost UPDATE `admins`')
+            e.name = 'SequelizeConnectionError'
+            throw e
+          })
+        }
+        return tx
+      })
+    }
+    console.error = (...args) => { logged.push(args.join(' ')) }
+    let res
+    try {
+      res = yield call(supertest(server).post('/api/admin/v1/admins')
+        .set('Authorization', tokenOf(a))
+        .send({ blocked: [ hashids.encode(b.id), hashids.encode(c.id) ], type: 'blocked' }))
+    } finally {
+      db.admins.update = origUpdate
+      models.sequelize.transaction = origTx
+      console.error = origErr
+    }
+    expect(calls).to.equal(2)
+    expect(res.status).to.equal(500)
+    expect(res.body.errors[0].message).to.not.match(/已全部復原/)
+    expect(res.body.errors[0].message).to.match(/復原也沒有完成/)
+    expect(JSON.stringify(res.body)).to.not.match(/rollback|connection lost|UPDATE|Sequelize/)
+    expect(logged.join('\n')).to.match(/復原交易也失敗/)
+    expect(logged.join('\n')).to.not.match(/connection lost|UPDATE/)
   })
 
   it('檢查規則：停用後會沒有能登入的管理者就拒絕（不論是誰做的）', function *() {
