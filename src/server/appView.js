@@ -248,7 +248,7 @@ export default function(app) {
       const seo = pageSeo(location.pathname, store.getState())
 
       // react-helmet 1.x 的 title 是數字實體（&#x6D3B;…）→ 還原成 UTF-8 原字，樣板 autoescape 再跳脫一次
-      const pageTitle = decodeEntities(head.title)
+      const pageTitle = decodeEntities(head && head.title)   // /admin、/e/ 這類頁沒有 Helmet：head 是 undefined（1.5.0 12/23 上線回滾）
 
       this.body = nunjucks.render('index.html', {
         seo,

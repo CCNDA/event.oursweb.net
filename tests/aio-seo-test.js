@@ -420,6 +420,12 @@ describe('AIO：HTTP（sitemap 分檔、llms.txt、整頁標題）', function ()
     expect(res.text).to.contain('"@type":"BreadcrumbList"')
     expect(res.text).to.contain('"@type":"WebSite"')
   })
+  it('沒有 Helmet 標題的頁（/admin、/e/）不會 500（1.5.0 上線回滾 12/23）', function *() {
+    for (const u of ['/admin', '/e/']) {
+      const res = yield call(supertest(server).get(u))
+      expect(res.status, u).to.not.equal(500)
+    }
+  })
 })
 
 describe('AIO 2／5：「【時間】14:00」括號後沒冒號（小布 12/22 複測，正式站 200 則有 105 則這樣寫）', function () {
