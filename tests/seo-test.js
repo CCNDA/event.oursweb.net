@@ -76,7 +76,7 @@ describe('SEO：活動 JSON-LD', function () {
     expect(ld.location).to.deep.equal({
       '@type': 'Place',
       name: '台北靈糧堂',
-      address: { '@type': 'PostalAddress', streetAddress: '台北市大安區和平東路二段 24 號', addressLocality: '台北市', postalCode: '106', addressCountry: '台灣' },
+      address: { '@type': 'PostalAddress', streetAddress: '台北市大安區和平東路二段 24 號', addressLocality: '台北市', postalCode: '106', addressCountry: 'TW' },
       geo: { '@type': 'GeoCoordinates', latitude: 25.0257, longitude: 121.5434 }
     })
     expect(ld.image).to.deep.equal([SITE_BASE + '/uploads/a/poster.jpg'])   // pdf 不算圖
