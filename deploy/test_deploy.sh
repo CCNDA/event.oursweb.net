@@ -18,11 +18,21 @@ W = sys.argv[2]
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?")[0]
+        ctype, body = "text/plain", b"x"
         if p in ("/", "/api/v1/posts", "/sitemap.xml", "/robots.txt"):
             code = 502 if os.path.exists(W + "/site_down") and p == "/" else 200
+        elif os.path.exists(W + "/leak_env") and p == "/.env":
+            code, body = 200, b"SECRET_KEY=x\n"                       # 真的把檔案內容送出去（text/plain）
+        elif os.path.exists(W + "/leak_html") and p == "/.git/config":
+            code, ctype, body = 200, "text/html", b"<html>[core]</html>"  # HTML 但不是本站樣板
+        elif os.path.exists(W + "/spa_fallback"):
+            # 正式站：找不到的網址回 SPA 首頁 HTML 200（12/23 1.4.0 誤報的情形）
+            code, ctype = 200, "text/html; charset=utf-8"
+            body = ('<!DOCTYPE html><html><head><title></title></head><body><div id="app"></div>'
+                    '<div class="site-version">v1</div></body></html>').encode()
         else:
             code = 404
-        self.send_response(code); self.end_headers(); self.wfile.write(b"x")
+        self.send_response(code); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
@@ -142,7 +152,8 @@ reset_pm2() { # $1=第二個程序狀態 $2=有值時多一個 id 3 的 events�
  {"pm_id":2,"name":"events","pid":222,"pm2_env":{"status":"${1:-online}","restart_time":5}}$extra]
 JS
   rm -f "$W/reload_calls" "$W/pm2_fail_reload" "$W/site_down" "$W/pm2_eat_stdin" \
-        "$W/ss_calls" "$W/new_pids" "$W/new_not_serving" "$W/drop_after" "$W/stale_222" "$W/no_pid" "$W/same_port_222" "$W/v6mapped"
+        "$W/ss_calls" "$W/new_pids" "$W/new_not_serving" "$W/drop_after" "$W/stale_222" "$W/no_pid" "$W/same_port_222" "$W/v6mapped" \
+        "$W/spa_fallback" "$W/leak_env" "$W/leak_html"
 }
 
 setup_repo() {
@@ -400,6 +411,24 @@ rm -f "$W/git_query_broken"
   && grep -q "備份版在 .*\.restore-" "$W/restore_out.txt" && grep -q "新版在 .*\.replaced-" "$W/restore_out.txt" \
   && grep -q "有東西沒回到退回前" "$W/restore_out.txt" \
   && ok T30 || { bad T30; cat "$W/restore_out.txt"; [ -e "$W/git_reset_calls" ] && echo "reset 被呼叫：$(cat "$W/git_reset_calls")"; }
+
+echo "== T31 外露抽查：SPA 找不到的網址回首頁 HTML 200 → 不算外露、exit 0（12/23 1.4.0 六條誤報）"
+setup_repo; reset_pm2; touch "$W/spa_fallback"
+rc=$(run)
+[ "$rc" = 0 ] && [ "$(grep -c "是 SPA 找不到頁" "$W/out.txt")" = 6 ] && ! grep -q "被服務到了" "$W/out.txt" \
+  && ok T31 || { bad T31; cat "$W/out.txt"; }
+
+echo "== T32 外露抽查：/.env 真的回檔案內容（text/plain 200）→ 報外露、exit 非 0；其他 SPA 頁照樣不報"
+setup_repo; reset_pm2; touch "$W/spa_fallback" "$W/leak_env"
+rc=$(run)
+[ "$rc" != 0 ] && grep -q "/.env .*200 text/plain 被服務到了" "$W/out.txt" && [ "$(grep -c "被服務到了" "$W/out.txt")" = 1 ] \
+  && ok T32 || { bad T32; cat "$W/out.txt"; }
+
+echo "== T33 外露抽查：回 HTML 但不是本站樣板（沒有 app／site-version 記號）→ 一樣報外露"
+setup_repo; reset_pm2; touch "$W/spa_fallback" "$W/leak_html"
+rc=$(run)
+[ "$rc" != 0 ] && grep -q "/.git/config .*200 text/html 被服務到了" "$W/out.txt" && [ "$(grep -c "被服務到了" "$W/out.txt")" = 1 ] \
+  && ok T33 || { bad T33; cat "$W/out.txt"; }
 
 echo ""
 echo "結果：PASS $pass、FAIL $failn"
