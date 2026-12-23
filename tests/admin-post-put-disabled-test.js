@@ -90,6 +90,8 @@ describe('後台 PUT 修改活動已關閉（405）', function () {
     const res = yield call(supertest(server).put('/api/admin/v1/posts/' + hashids.encode(post.id)).set('Authorization', adminToken())
       .send(payload()))
     expect(res.status, res.text).to.equal(405)
+    // Allow 是「這個網址」能用的方法：/posts/:hid 只掛 PUT（已關），GET／POST 在 /posts 集合上，所以是空的
+    expect(res.headers).to.have.property("allow", "")
     yield expectUnchanged(post)
   })
 

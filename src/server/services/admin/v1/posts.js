@@ -85,6 +85,7 @@ export default new Resource('posts', {
   //   不要「修好」它：要後台改活動，另開票照白名單欄位重寫，並同步 locations（Location.syncPost）。
   //   tests/admin-post-put-disabled-test.js 釘住這個決定。
   update: [ function *() {
+    // Allow 空白＝這個網址沒有可用的方法（GET／POST 是 /posts 集合的，不是 /posts/:hid 的；RFC 9110 15.5.6 允許空值）
     this.set('Allow', '')
     this.type = 'json'
     this.status = 405
