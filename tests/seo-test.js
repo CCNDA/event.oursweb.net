@@ -104,13 +104,18 @@ describe('SEO：活動 JSON-LD', function () {
     expect(ld.organizer.name).to.equal('發布者')
     expect(ld.image).to.deep.equal([SITE_BASE + '/images/oursevents@2x.png'])
   })
-  it('沒有地點、有 http 連結 → 線上活動；都沒有 → 不放 location', function () {
+  it('沒有地點、有 http 連結 → 線上活動；都沒有 → 不出活動 JSON-LD（location 必填）', function () {
     const online = eventJsonLd(Object.assign({}, POST, { place: null, address: null }))
     expect(online.location).to.deep.equal({ '@type': 'VirtualLocation', url: 'https://example.org/x' })
     expect(online.eventAttendanceMode).to.equal('https://schema.org/OnlineEventAttendanceMode')
-    const none = eventJsonLd(Object.assign({}, POST, { place: null, address: null, url: 'javascript:alert(1)' }))
-    expect(none).to.not.have.property('location')
-    expect(none).to.not.have.property('eventAttendanceMode')
+    expect(eventJsonLd(Object.assign({}, POST, { place: null, address: null, url: 'javascript:alert(1)' }))).to.equal(null)
+    expect(eventJsonLd(Object.assign({}, POST, { place: '', address: '', url: '' }))).to.equal(null)
+  })
+  it('活動頁沒有地點：不出活動 JSON-LD，但麵包屑照出', function () {
+    const detail = Object.assign({}, POST, { place: null, address: null, url: null })
+    const seo = pageSeo('/w/' + POST.id, { post: { detail } })
+    expect(seo.jsonLd).to.equal(null)
+    expect(seo.breadcrumbLd).to.be.a('string')
   })
   it('只有地點名稱沒有地址 → Place 不帶空的 address；座標缺一個不放 geo', function () {
     const ld = eventJsonLd(Object.assign({}, POST, { address: null, city: null, zipcode: null, country: null, lat: null }))
@@ -202,21 +207,23 @@ describe('SEO：sitemap.xml', function () {
   it('GET /sitemap.xml：200、XML、只列公開活動（status 0）', function *() {
     const pub = yield post(0, '公開')
     const hidden = yield post(1, '下架')
-    const res = yield call(supertest(server).get('/sitemap.xml'))
+    // 12/22 起 /sitemap.xml 是索引、活動在分檔（AIO 1；完整測試在 tests/aio-seo-test.js）
+    const res = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(res.status).to.equal(200)
     expect(res.headers['content-type']).to.match(/^application\/xml/)
     expect(res.text).to.contain(`${SITE_BASE}/w/${hashids.encode(pub.id)}</loc>`)
     expect(res.text).to.not.contain(`/w/${hashids.encode(hidden.id)}</loc>`)
-    expect(res.text).to.contain(`<loc>${SITE_BASE}/</loc>`)
+    const pages = yield call(supertest(server).get('/sitemap-pages.xml'))
+    expect(pages.text).to.contain(`<loc>${SITE_BASE}/</loc>`)
   })
 
   it('一小時內重打用快取；清快取後才看到新活動', function *() {
     yield call(supertest(server).get('/sitemap.xml'))
     const later = yield post(0, '後來新增')
-    const cached = yield call(supertest(server).get('/sitemap.xml'))
+    const cached = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(cached.text).to.not.contain(`/w/${hashids.encode(later.id)}</loc>`)
     resetSitemapCache()
-    const fresh = yield call(supertest(server).get('/sitemap.xml'))
+    const fresh = yield call(supertest(server).get('/sitemap-events-1.xml'))
     expect(fresh.text).to.contain(`/w/${hashids.encode(later.id)}</loc>`)
   })
 })

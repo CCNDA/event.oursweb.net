@@ -1,11 +1,28 @@
-// 搜尋引擎／AI 摘要用的頁面資訊（Asana 1221670809534644，2026-12）
-// 只放純函式：appView.js 算 canonical、description、活動 JSON-LD；/sitemap.xml 產網站地圖。
+// 搜尋引擎／AI 摘要用的頁面資訊（Asana 1221670809534644、1221697768357836，2026-12）
+// 只放純函式：appView.js 算 canonical、description、JSON-LD、標題；/sitemap.xml、/llms.txt 的內容。
 import hashids from 'src/shared/utils/hashids-plus'
+import { eventFacts, taipeiDate, parseDate, PROP_KEYS } from 'src/shared/utils/event-facts'
+import zhHant from 'src/shared/i18n/zh-hant-tw'
 
 // 主站網址：canonical 與 sitemap 一律用這個（events.zh.church 的 robots.txt 也指向這裡的 sitemap）
 export const SITE_BASE = 'https://event.oursweb.net'
+export const SITE_NAME = '活動訊息佈告 OursEvents'
 
 export const SITE_DESCRIPTION = '活動訊息佈告服務，提供最新基督教相關活動訊息，包含福音佈道、信徒聚會、研經學習、宣教差傳等十種分類，並可透過地圖、行事曆等方式瀏覽。'
+
+export const ORG = {
+  name: '中華基督教網路發展協會',
+  alternateName: ['CCNDA', 'Chinese Christian Network Development Association'],
+  url: 'https://www.ccnda.org/'
+}
+
+export { PROP_KEYS }
+
+// 分類中文名（伺服器端直接讀中文語系檔，不經 counterpart：沒有 Accept-Language 的爬蟲也拿到中文）
+export function propName (prop) {
+  const key = PROP_KEYS[Number(prop)]
+  return key ? zhHant.form.post.prop[key] : null
+}
 
 // 公開、會列進 sitemap 的固定頁（/w/cprop/1～10 是十種分類）
 export const STATIC_PATHS = ['/', '/w/today', '/w/cal', '/w/cprop']
@@ -26,6 +43,29 @@ export function summary (content, max = 120) {
   return chars.length > max ? chars.slice(0, max).join('') + '…' : text
 }
 
+function safeChar (code, orig) {
+  if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) return orig
+  try {
+    return String.fromCodePoint(code)
+  } catch (e) {
+    return orig
+  }
+}
+
+// react-helmet 1.x 的 title 會把中文編成 &#x6D3B; 這種數字實體 → 還原成原字（樣板再用 autoescape 跳脫一次）
+// 一次掃完：&#x26;lt; 還原成字面「&lt;」，不會再被解成 <（小雙 12/22）
+const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' }
+export function decodeEntities (s) {
+  if (typeof s !== 'string') return ''
+  return s.replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot);/gi, (m, k) => {
+    if (k.charAt(0) === '#') {
+      return k.charAt(1).toLowerCase() === 'x' ? safeChar(parseInt(k.slice(2), 16), m) : safeChar(parseInt(k.slice(1), 10), m)
+    }
+    const v = NAMED[k.toLowerCase()]
+    return v === undefined ? m : v
+  })
+}
+
 // 網址只留路徑（去掉查詢字串、結尾斜線），接在主站後面
 export function canonicalUrl (pathname) {
   let p = typeof pathname === 'string' && pathname.charAt(0) === '/' ? pathname : '/'
@@ -39,24 +79,9 @@ export function postPath (id) {
   return '/w/' + hashids.encode(Number(id))
 }
 
-// 解日期：Date、ISO（Postgres／API）、"2026-12-24 11:00:00.000 +00:00"（SQLite）都收
-function parseDate (v) {
-  if (!v) return null
-  if (v instanceof Date) return isNaN(v.getTime()) ? null : v
-  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d(?:\.\d+)?)?) ?(Z|[+-]\d\d:?\d\d)?$/.exec(String(v).trim())
-  const d = new Date(m ? `${m[1]}T${m[2]}${m[3] || 'Z'}` : v)
-  return isNaN(d.getTime()) ? null : d
-}
-
 function isoDate (v) {
   const d = parseDate(v)
   return d ? d.toISOString() : null
-}
-
-// 活動頁只顯示日期（沒有時間），資料庫存的是台北午夜 → JSON-LD 給台北的日期（2026-12-20），不給 UTC 時刻
-function taipeiDate (v) {
-  const d = parseDate(v)
-  return d ? new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10) : null
 }
 
 function isImage (name) {
@@ -82,11 +107,22 @@ function clean (obj) {
 
 // 活動頁的 schema.org Event。必要欄位（name、startDate）缺就回 null，不輸出半套
 // post 是 /api/v1/posts/:hid 回的樣子：id 已經是編過的 hid 字串、發布者名稱是攤平的 'user.name'
+// 時間：資料庫只有日期（台北午夜）；內文「時間：」讀得準（單日、UTC+8 地區）才給 "2026-12-27T19:30+08:00"，否則只給日期
+// offers：「費用：」讀得準才給（免費 → price 0；單一金額＋看得出幣別 → 那個價錢）
 export function eventJsonLd (post) {
   if (!post || !post.id || !post.title) return null
-  const startDate = taipeiDate(post.startDate)
-  if (!startDate) return null
+  const facts = eventFacts(post)
+  const startYmd = facts && facts.startYmd
+  if (!startYmd) return null
   const url = canonicalUrl('/w/' + post.id)
+
+  let startDate = startYmd
+  let endDate = facts.endYmd
+  if (facts.clock) {
+    startDate = `${startYmd}T${facts.clock.start}+08:00`
+    // 只解出開始時刻 → 不給 endDate（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
+    endDate = facts.clock.end ? `${startYmd}T${facts.clock.end}+08:00` : null
+  }
 
   const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/` + f.split('/').map(encodeURIComponent).join('/'))   // 檔名可能有空白、中文、# ?（小布 12/19）
   if (!images.length) images.push(`${SITE_BASE}/images/oursevents@2x.png`)
@@ -115,6 +151,20 @@ export function eventJsonLd (post) {
     location = { '@type': 'VirtualLocation', url: post.url }
     mode = 'https://schema.org/OnlineEventAttendanceMode'
   }
+  // location 是 Google 活動複合式結果的必填欄位：地點、連結都沒有就整段不出
+  // （12/22 Search Console「location 欄位未填」嚴重問題），免得被判無效項目
+  if (!location) return null
+
+  let offers = null
+  if (facts.fee && facts.offerCurrency) {
+    const reg = facts.rows.filter((r) => r[0] === '報名')[0]
+    offers = {
+      '@type': 'Offer',
+      price: facts.fee.free ? 0 : facts.fee.price,
+      priceCurrency: facts.offerCurrency,
+      url: reg ? reg[1] : url
+    }
+  }
 
   const organizerName = post.ocname || post['user.usersInfo.ocname'] || post['user.name'] ||
     (post.user && post.user.name)
@@ -123,15 +173,58 @@ export function eventJsonLd (post) {
     '@type': 'Event',
     name: post.title,
     startDate,
-    endDate: taipeiDate(post.endDate),
+    endDate,
     eventStatus: 'https://schema.org/EventScheduled',
     eventAttendanceMode: mode,
     location,
     image: images,
     description: summary(post.content, 300) || null,
+    offers,
     organizer: organizerName ? { '@type': 'Organization', name: organizerName } : null,
     url
   })
+}
+
+// 全站：WebSite＋Organization（每頁都放）
+export function siteJsonLd () {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': SITE_BASE + '/#website',
+        url: SITE_BASE + '/',
+        name: SITE_NAME,
+        alternateName: '活動訊息佈告',
+        description: SITE_DESCRIPTION,
+        inLanguage: 'zh-Hant',
+        publisher: { '@id': SITE_BASE + '/#organization' }
+      },
+      {
+        '@type': 'Organization',
+        '@id': SITE_BASE + '/#organization',
+        name: ORG.name,
+        alternateName: ORG.alternateName,
+        url: ORG.url,
+        logo: SITE_BASE + '/images/oursevents@2x.png'
+      }
+    ]
+  }
+}
+
+// 麵包屑：[[名稱, 路徑], …]，最後一項是這一頁
+export function breadcrumbJsonLd (items) {
+  if (!items || items.length < 2) return null
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((it, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: it[0],
+      item: canonicalUrl(it[1])
+    }))
+  }
 }
 
 // 放進 <script type="application/ld+json">：擋掉 </script> 與 JS 不收的行分隔字元
@@ -149,30 +242,117 @@ function xmlEscape (s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
 }
 
-// posts：[{ id, updated_at }]（公開活動，新的在前）
-export function sitemapXml (posts) {
-  const urls = STATIC_PATHS.map((p) => ({ loc: canonicalUrl(p) }))
-  ;(posts || []).forEach((p) => {
-    const lastmod = isoDate(p.updated_at || p.updatedAt)
-    urls.push({ loc: canonicalUrl(postPath(p.id)), lastmod: lastmod && lastmod.slice(0, 10) })
-  })
-  const body = urls.slice(0, 50000).map((u) =>
+// ---- sitemap：/sitemap.xml 是索引，底下 /sitemap-pages.xml（固定頁）＋ /sitemap-events-N.xml（每檔 SITEMAP_CHUNK 則）
+// 12/21 實查單檔已 49,986 筆、差 14 筆到 5 萬上限；分檔後沒有上限問題
+export const SITEMAP_CHUNK = 10000
+
+function urlsetXml (urls) {
+  const body = urls.map((u) =>
     `  <url><loc>${xmlEscape(u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}</url>`
   ).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`
 }
 
+function postUrl (p) {
+  const iso = isoDate(p.updated_at || p.updatedAt)
+  return { loc: canonicalUrl(postPath(p.id)), lastmod: iso && iso.slice(0, 10) }
+}
+
+// posts：[{ id, updated_at }]（公開活動，照 id 由小到大：舊活動待在同一檔，分檔穩定）
+// 回 { index, files: { 'sitemap-pages.xml': xml, 'sitemap-events-1.xml': xml, … } }
+export function buildSitemaps (posts) {
+  const files = {}
+  const entries = []
+  files['sitemap-pages.xml'] = urlsetXml(STATIC_PATHS.map((p) => ({ loc: canonicalUrl(p) })))
+  entries.push({ loc: canonicalUrl('/sitemap-pages.xml') })
+  const list = posts || []
+  for (let i = 0, n = 1; i < list.length; i += SITEMAP_CHUNK, n++) {
+    const urls = list.slice(i, i + SITEMAP_CHUNK).map(postUrl)
+    const newest = urls.reduce((a, u) => (u.lastmod && (!a || u.lastmod > a) ? u.lastmod : a), null)
+    const name = `sitemap-events-${n}.xml`
+    files[name] = urlsetXml(urls)
+    entries.push({ loc: canonicalUrl('/' + name), lastmod: newest })
+  }
+  const body = entries.map((e) =>
+    `  <sitemap><loc>${xmlEscape(e.loc)}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ''}</sitemap>`
+  ).join('\n')
+  const index = `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`
+  return { index, files }
+}
+
+// 一行純文字：換行、行分隔字元收成空白（llms.txt 是 Markdown，換行會變成新的標題或清單）
+function oneLine (s) {
+  return s === null || s === undefined ? '' : String(s).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+// ---- /llms.txt（https://llmstxt.org 的格式：Markdown 純文字）
+// upcoming：近期公開活動 [{ id, title, startDate, endDate, place, city, prop }]（id 是資料庫數字 id）
+export function llmsTxt (upcoming) {
+  const out = []
+  out.push(`# ${SITE_NAME}`, '', `> ${SITE_DESCRIPTION}`, '')
+  out.push(`由${ORG.name}（CCNDA）維運。每則活動頁都有「重點摘要」（時間、地點、對象、費用、報名）與 schema.org Event 結構化資料。`, '')
+  out.push('## 主要頁面', '')
+  out.push(`- [首頁](${canonicalUrl('/')}): 最新活動`)
+  out.push(`- [今日活動](${canonicalUrl('/w/today')}): 今天進行中的活動`)
+  out.push(`- [行事曆](${canonicalUrl('/w/cal')}): 依日期瀏覽`)
+  out.push(`- [分類](${canonicalUrl('/w/cprop')}): 十種活動分類`)
+  out.push('', '## 分類', '')
+  for (let i = 1; i <= 10; i++) out.push(`- [${propName(i)}](${canonicalUrl('/w/cprop/' + i)})`)
+  const list = (upcoming || []).filter((p) => p && p.id && p.title)
+  if (list.length) {
+    out.push('', '## 近期活動', '')
+    list.forEach((p) => {
+      const s = taipeiDate(p.startDate)
+      const e = taipeiDate(p.endDate)
+      const when = s ? s.replace(/-/g, '/') + (e && e !== s ? '～' + e.replace(/-/g, '/') : '') : ''
+      const where = [p.city, p.place].map(oneLine).filter(Boolean).join(' ')
+      const title = oneLine(p.title).replace(/[\\[\]]/g, (c) => '\\' + c)
+      out.push(`- [${title}](${canonicalUrl(postPath(p.id))}): ${[when, where, propName(p.prop)].filter(Boolean).join('・')}`)
+    })
+  }
+  out.push('', '## 其他', '')
+  out.push(`- [網站地圖](${canonicalUrl('/sitemap.xml')})`)
+  out.push(`- [RSS](${canonicalUrl('/rss')})`)
+  return out.join('\n') + '\n'
+}
+
 // 依網址與已載入的 store 狀態算出這一頁的 head 資訊（appView.js 用）
 export function pageSeo (pathname, state) {
-  const out = { canonical: canonicalUrl(pathname), description: SITE_DESCRIPTION, jsonLd: null }
+  const out = {
+    canonical: canonicalUrl(pathname),
+    description: SITE_DESCRIPTION,
+    jsonLd: null,
+    siteLd: jsonLdString(siteJsonLd()),
+    breadcrumbLd: null
+  }
   const detail = state && state.post && state.post.detail
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
+  const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
+  if (c && propName(c[1]) && Number(c[1]) > 0) {
+    out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
+    return out
+  }
   // 只在活動頁、而且 store 裡的活動就是網址這一則時用（/w/cal 等固定頁、找不到的活動照全站預設）
   if (m && detail && detail.id && String(detail.id) === m[1]) {
     out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
+    const crumbs = [['首頁', '/']]
+    const pn = Number(detail.prop) > 0 ? propName(detail.prop) : null
+    if (pn) crumbs.push([pn, '/w/cprop/' + Number(detail.prop)])
+    crumbs.push([String(detail.title || '').trim() || '活動', '/w/' + m[1]])
+    out.breadcrumbLd = jsonLdString(breadcrumbJsonLd(crumbs))
   }
   return out
+}
+
+// 舊介面（測試與相容用）：單一 urlset，最多 5 萬筆
+export function sitemapXml (posts) {
+  const urls = STATIC_PATHS.map((p) => ({ loc: canonicalUrl(p) }))
+  ;(posts || []).forEach((p) => {
+    const lastmod = isoDate(p.updated_at || p.updatedAt)
+    urls.push({ loc: canonicalUrl(postPath(p.id)), lastmod: lastmod && lastmod.slice(0, 10) })
+  })
+  return urlsetXml(urls.slice(0, 50000))
 }
