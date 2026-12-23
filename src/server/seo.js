@@ -331,15 +331,24 @@ export function llmsTxt (upcoming) {
 }
 
 // 依網址與已載入的 store 狀態算出這一頁的 head 資訊（appView.js 用）
-export function pageSeo (pathname, state) {
+// opts.routeNotFound：appView 判斷這個網址落到 <Route path="*">（沒定義的路徑）
+export function pageSeo (pathname, state, opts) {
   const out = {
     canonical: canonicalUrl(pathname),
     description: SITE_DESCRIPTION,
     jsonLd: null,
     siteLd: jsonLdString(siteJsonLd()),
     breadcrumbLd: null,
+    ogTitle: null,    // 有值時樣板的 og:title 用它（B5：活動頁 og:title 只放活動名稱，不帶「｜站名」）
     status: null,     // 有值時 appView 用它當 HTTP 狀態（找不到活動 404、讀取失敗 503）
     robots: null      // 有值時樣板出 <meta name="robots">
+  }
+  // B3（小薇 12/23 工單）：沒定義的路徑 → 404＋noindex、不出 canonical（原本 200 軟 404，例 /e/、/sitemap_index.xml）
+  if (opts && opts.routeNotFound) {
+    out.canonical = null
+    out.robots = 'noindex'
+    out.status = 404
+    return out
   }
   const detail = state && state.post && state.post.detail
   const detailStatus = state && state.post && state.post.detailStatus
@@ -353,6 +362,7 @@ export function pageSeo (pathname, state) {
   if (m && detail && detail.id && String(detail.id) === m[1]) {
     out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
+    out.ogTitle = String(detail.title || '').trim() || null
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
     const crumbs = [['首頁', '/']]

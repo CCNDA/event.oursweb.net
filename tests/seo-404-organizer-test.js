@@ -148,7 +148,7 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     const hid = hashids.encode(p.id)
     const res = yield call(supertest(server).get('/w/' + hid))
     expect(res.status).to.equal(200)
-    expect(titleOf(res.text)).to.equal('聖誕佈道會 | 活動訊息佈告 OursEvents')
+    expect(titleOf(res.text)).to.equal('聖誕佈道會｜活動訊息佈告')
     const ld = eventLd(res.text)
     expect(ld.url).to.equal(SITE_BASE + '/w/' + hid)
     expect(ld.organizer).to.deep.equal({
