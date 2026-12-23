@@ -76,7 +76,7 @@ class PostDetailHandler extends Component {
   render () {
     const { dispatch, _T } = this.props
     const { getState } = this.context.store
-    const { detail } = getState().post
+    const { detail, detailStatus } = getState().post
     const { place } = getState().map
     const protocol = 'https'
     const host = process.env.BROWSER
@@ -97,15 +97,23 @@ class PostDetailHandler extends Component {
     meta.push({ 'property': 'og:type', 'content': 'article' })
     meta.push({ 'property': 'article:publisher', 'content': 'https://www.facebook.com/CCNDA/' })
 
+    // 沒載到活動時不出「undefined | …」（Asana 1221744679261300）：找不到 → 「找不到這則活動 | 站名」，其他（讀取中、讀取失敗）→ 站名
+    let pageTitle
+    if (title) {
+      pageTitle = place ? `${title} | ${place}` : `${title} | ${defaultTitle}`
+    } else {
+      pageTitle = detailStatus === 404 ? `${_T('title.post_notfound')} | ${defaultTitle}` : defaultTitle
+    }
+
     const shareInfo = {
-      title: place ? `${title} | ${place}` : `${title} | ${defaultTitle}`,
+      title: pageTitle,
       url: `${protocol}://${host}${this.props.location.pathname}`
     }
 
     return (
       <div>
         <Helmet
-          title={place ? `${title} | ${place}` : `${title} | ${defaultTitle}`} meta={meta} />
+          title={pageTitle} meta={meta} />
         <PostDetail
           {...bindActionCreators(PostActions, dispatch)}
           shareInfo={shareInfo}

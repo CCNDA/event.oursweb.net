@@ -98,6 +98,14 @@ function parseFiles (file) {
   }
 }
 
+// 名錄教會編號 cid → 正整數字串（Postgres BIGINT 會是字串 "829244"）；0、負數、不是數字 → null
+// 正式站有 cid ≤ 0 的舊資料（12/23 開發副本 3 則）
+function churchId (cid) {
+  if (typeof cid !== 'number' && typeof cid !== 'string') return null
+  const s = String(cid).trim()
+  return /^[1-9]\d{0,17}$/.test(s) ? s : null
+}
+
 function clean (obj) {
   Object.keys(obj).forEach((k) => {
     if (obj[k] === null || obj[k] === undefined || obj[k] === '') delete obj[k]
@@ -168,6 +176,10 @@ export function eventJsonLd (post) {
 
   const organizerName = post.ocname || post['user.usersInfo.ocname'] || post['user.name'] ||
     (post.user && post.user.name)
+  // organizer.url：主辦單位是這則自己的 ocname、而且有名錄 cid → 本站的教會頁 /c/:cid
+  // （Search Console 12/22「url 欄位未填（位於 organizer）」1,356 項；Asana 1221744679968056）
+  // 會員資料的 'user.usersInfo.cid' 經 hashids.encodeJson 會被編成 hid，不能直接放網址，所以只用 post.cid
+  const cid = post.ocname && organizerName === post.ocname ? churchId(post.cid) : null
   return clean({
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -180,7 +192,9 @@ export function eventJsonLd (post) {
     image: images,
     description: summary(post.content, 300) || null,
     offers,
-    organizer: organizerName ? { '@type': 'Organization', name: organizerName } : null,
+    organizer: organizerName
+      ? clean({ '@type': 'Organization', name: organizerName, url: cid ? canonicalUrl('/c/' + cid) : null })
+      : null,
     url
   })
 }
@@ -323,9 +337,12 @@ export function pageSeo (pathname, state) {
     description: SITE_DESCRIPTION,
     jsonLd: null,
     siteLd: jsonLdString(siteJsonLd()),
-    breadcrumbLd: null
+    breadcrumbLd: null,
+    status: null,     // 有值時 appView 用它當 HTTP 狀態（找不到活動 404、讀取失敗 503）
+    robots: null      // 有值時樣板出 <meta name="robots">
   }
   const detail = state && state.post && state.post.detail
+  const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
   const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
   if (c && propName(c[1]) && Number(c[1]) > 0) {
@@ -343,6 +360,15 @@ export function pageSeo (pathname, state) {
     if (pn) crumbs.push([pn, '/w/cprop/' + Number(detail.prop)])
     crumbs.push([String(detail.title || '').trim() || '活動', '/w/' + m[1]])
     out.breadcrumbLd = jsonLdString(breadcrumbJsonLd(crumbs))
+    return out
+  }
+  // 活動頁讀不到這則（Asana 1221744679261300：原本 200＋「undefined」標題＋canonical 指自己＝軟 404）
+  // detailStatus 只有活動頁（PostDetailHandler 的 show）會設，/w/cal 等固定頁一直是 null
+  if (m && typeof detailStatus === 'number' && detailStatus !== 200) {
+    out.canonical = null
+    out.robots = 'noindex'
+    // 404：API 說沒有這則（含不是合法 hid 的網址）；其他（API 讀資料庫出錯 403、連不上）→ 503 請爬蟲晚點再來，不要因為一時故障被移出索引
+    out.status = detailStatus === 404 ? 404 : 503
   }
   return out
 }

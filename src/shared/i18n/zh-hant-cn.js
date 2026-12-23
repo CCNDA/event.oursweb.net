@@ -18,6 +18,7 @@ module.exports = {
     wall: '所有布告',
     wall_cprop: '布告',
     post: '张贴新布告',
+    post_notfound: '找不到这则活动',
     post_detail: '布告详细资料',
     password: '修改密码',
     redirect: '重新导向中...',

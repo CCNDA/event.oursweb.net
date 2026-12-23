@@ -18,6 +18,7 @@ module.exports = {
     wall: 'All Events',
     wall_cprop: '',
     post: 'Post It!',
+    post_notfound: 'Event not found',
     post_detail: 'Detail',
     password: 'Change My Password',
     redirect: 'Redirecting...',

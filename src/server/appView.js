@@ -262,6 +262,7 @@ export default function(app) {
         stateFromServer: serverState,
         siteVersion: siteVersion(),
       })
+      if (seo.status) this.status = seo.status
 
       resolver.clear()
     }
