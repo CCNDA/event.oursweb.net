@@ -60,8 +60,39 @@ exports.destroy = function* (postId) {
   })
 }
 
+/* 附近查詢的參數：一律轉成數字、檢查範圍，不合格回 null（呼叫端回空結果）。
+   經緯度 lat ±90、lng ±180；距離（公尺）> 0 且 ≤ NEARBY_MAX_DIST；筆數是 1～NEARBY_MAX_LIMIT 的整數，
+   沒給用預設、超過上限就用上限。前端只會送 1000／3000／5000／10000 公尺、5～50 筆。 */
+const NEARBY_MAX_DIST = exports.NEARBY_MAX_DIST = 50000
+const NEARBY_MAX_LIMIT = exports.NEARBY_MAX_LIMIT = 100
+const NEARBY_DEFAULT_LIMIT = 20
+
+const strictNum = function (v) {
+  if (typeof v === 'number') return v
+  if (typeof v === 'string' && v.trim() !== '') return Number(v.trim())
+  return NaN
+}
+
+const nearByParams = exports.nearByParams = function (limit, pattern) {
+  if (!pattern || typeof pattern !== 'object') return null
+  const lat = strictNum(pattern.lat)
+  const lng = strictNum(pattern.lng)
+  const dist = strictNum(pattern.dist)
+  if (!isFinite(lat) || lat < -90 || lat > 90) return null
+  if (!isFinite(lng) || lng < -180 || lng > 180) return null
+  if (!isFinite(dist) || dist <= 0 || dist > NEARBY_MAX_DIST) return null
+
+  let lim = NEARBY_DEFAULT_LIMIT
+  if (limit !== undefined && limit !== null && limit !== '') {
+    lim = strictNum(limit)
+    if (!Number.isInteger(lim) || lim < 1) return null
+    if (lim > NEARBY_MAX_LIMIT) lim = NEARBY_MAX_LIMIT
+  }
+  return { lat, lng, dist, limit: lim }
+}
+
 /* eslint-disable max-len, camelcase */
-exports.nearBy = function* (limit = 20, pattern) {
+exports.nearBy = function* (limit, pattern) {
   const {
     sequelize
   } = models
@@ -71,15 +102,13 @@ exports.nearBy = function* (limit = 20, pattern) {
   /* PostGIS only */
   if (dialect !== 'postgres') return {}
 
-  if (typeof pattern === 'undefined' || pattern === null) return {}
-  if (!isFinite(parseFloat(pattern.lat))) return {}
-  if (!isFinite(parseFloat(pattern.lng))) return {}
-  if (!isFinite(parseFloat(pattern.dist))) return {}
+  const p = nearByParams(limit, pattern)
+  if (!p) return {}
 
-  const status = 0
   const todayStart = moment().startOf('day').utc().format('YYYY-MM-DD HH:mm:ss.SSS Z')
 
-  /* Thanks to http://gis.stackexchange.com/questions/41242/how-to-find-the-nearest-point-from-poi-in-postgis */
+  /* 所有值都走 bind（PostgreSQL 參數），SQL 字串裡不放任何外來的值。
+     Thanks to http://gis.stackexchange.com/questions/41242/how-to-find-the-nearest-point-from-poi-in-postgis */
   const sql = `SELECT posts.id,
                       posts.title,
                       posts.lat,
@@ -90,15 +119,23 @@ exports.nearBy = function* (limit = 20, pattern) {
                       posts.close_date,
                       ST_Distance(geometry, poi)/1000 AS distance
                FROM locations INNER JOIN posts ON (posts.id = locations.post_id),
-                    (select ST_MakePoint(${pattern.lng},${pattern.lat})::geography as poi) as poi
-               WHERE ST_DWithin(geometry, poi, ${pattern.dist})
-                     AND posts.end_date >= '${todayStart}'
-                     AND posts.status = ${status}
+                    (select ST_MakePoint($lng::float8, $lat::float8)::geography as poi) as poi
+               WHERE ST_DWithin(geometry, poi, $dist::float8)
+                     AND posts.end_date >= $todayStart::timestamptz
+                     AND posts.status = $status::int
                ORDER BY ST_Distance(geometry, poi)
-               LIMIT ${limit};`
+               LIMIT $limit::int;`
 
   const result = yield sequelize.query(sql, {
-    type: sequelize.QueryTypes.SELECT
+    type: sequelize.QueryTypes.SELECT,
+    bind: {
+      lng: p.lng,
+      lat: p.lat,
+      dist: p.dist,
+      todayStart: todayStart,
+      status: 0,
+      limit: p.limit
+    }
   })
   return map(result, (item) => mapKeys(item, (value, key) => camelCase(key)))
 }
