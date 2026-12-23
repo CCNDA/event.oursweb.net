@@ -164,7 +164,7 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     for (const u of urls) {
       const res = yield call(supertest(server).get(u))
       expect(res.status, u).to.equal(404)
-      expect(titleOf(res.text), u).to.equal('找不到這則活動 | 活動訊息佈告 OursEvents')
+      expect(titleOf(res.text), u).to.equal('找不到這則活動｜活動訊息佈告')
       expect(res.text, u).to.contain('<meta name="robots" content="noindex" />')
       expect(res.text, u).to.not.contain('rel="canonical"')
       expect(res.text, u).to.not.contain('undefined |')
