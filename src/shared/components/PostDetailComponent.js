@@ -10,6 +10,7 @@ import { Link } from 'react-router'
 import { originLocaleName, fixLocaleName } from 'shared/utils/locale-utils'
 import Linkify from 'react-linkify'
 import ADContent from './ADContent'
+import EventFacts from './EventFactsComponent'
 import Carousel from 'nuka-carousel'
 import { Lightbox } from 'shared/components/addon/lightbox'
 import { registerUrl } from 'shared/utils/og-utils'
@@ -364,6 +365,7 @@ export default class Post extends Component {
                       {detail.title}
                     </h1>
                     { this.renderImageAttachments() }
+                    {detail.id && <EventFacts post={detail} />}
                     <div className="description">
                       {finalContent}
                       { files && !isEmpty(files)
