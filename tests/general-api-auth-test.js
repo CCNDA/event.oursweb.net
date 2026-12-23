@@ -43,7 +43,8 @@ describe('一般 API：管理者 token 不能當會員用', function () {
   beforeEach(function *() {
     yield models.sequelize.sync({ force: true })
     // 會員 id 1 和管理者 id 1：同一個數字，就是原本會被混淆的情況
-    member = yield models.users.create({ email: 'member@example.org', name: 'member', passwd: yield hashOf('secret123'), status: 1 })
+    // status 0＝正常會員（1 是後台停用；12/24 起停用會員的 token 不能用）
+    member = yield models.users.create({ email: 'member@example.org', name: 'member', passwd: yield hashOf('secret123'), status: 0 })
     admin = yield models.admins.create({ email: 'admin@example.org', name: 'admin', passwd: yield hashOf('secret123'), status: 0 })
     expect(+member.id).to.equal(+admin.id)
   })

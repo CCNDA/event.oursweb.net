@@ -103,7 +103,11 @@ export default new Resource('users', {
         throw new Error('user check failed')
       }
 
-      const user = yield User.update(this.params.user, body)
+      // 會員自己只能改名字和密碼：status、passwd 等其他欄位一律不收（passwd 只由 password 雜湊產生）
+      const changes = {}
+      if (body.name !== undefined) changes.name = body.name
+      if (body.password) changes.password = body.password
+      const user = yield User.update(this.params.user, changes)
       this.type = 'json'
       this.status = 201
       this.body = hashids.encodeJson(user)

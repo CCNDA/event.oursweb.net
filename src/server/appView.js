@@ -19,6 +19,7 @@ import AppContainer from 'shared/components/AppContainer'
 import route from 'koa-route'
 import co from 'co'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
+import { resolveUploadPath, uploadKeyOf } from 'src/server/uploadPath'
 import { siteVersion } from 'src/server/version'
 import { pageSeo, buildSitemaps, llmsTxt, decodeEntities } from 'src/server/seo'
 import { loadPublicForSitemap, loadUpcomingForLlms } from 'src/server/db/dao/posts/postsProvider'
@@ -132,7 +133,13 @@ export default function(app) {
 
   app.use(
     route.get('/uploads/*', function*(ctx, next) {
-      let location = path.join(__dirname, '../../', this.path)
+      // 只在上傳目錄裡找檔；路徑整理後跑到外面（含上一層片段）直接 404，也不轉 R2
+      const location = resolveUploadPath(this.path)
+      if (!location) {
+        this.status = 404
+        this.body = '404'
+        return
+      }
       try {
         const fstat = yield stat(location)
         if (fstat.isFile()) {
@@ -141,7 +148,7 @@ export default function(app) {
         }
       } catch (err) {
         // 本機沒有（已搬到 R2）→ 302 到公開網址；沒設定照舊 404
-        const to = r2PublicUrl(this.path.replace(/^\/uploads\//, ''))
+        const to = r2PublicUrl(uploadKeyOf(location))
         if (to) {
           this.redirect(to)
           return
