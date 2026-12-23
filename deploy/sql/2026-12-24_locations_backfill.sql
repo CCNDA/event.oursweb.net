@@ -4,6 +4,8 @@
 -- 預設是試跑：做完全部檢查後 ROLLBACK，不留下任何改動。
 --   試跑：psql -U admin_user -W -d event -f 2026-12-24_locations_backfill.sql
 --   套用：psql -U admin_user -W -d event -v apply=1 -f 2026-12-24_locations_backfill.sql
+--   （-v apply=0 也是試跑）
+-- 套用前先 \d locations 確認 created_at 是 timestamp with time zone（12/24 正式庫已查：是）。
 -- 還原：2026-12-24_locations_backfill_undo.sql（只刪這支補的列，靠 created_at 記號辨認）
 --
 -- 補哪些：posts 沒刪除、lat／lng 都有、在合法範圍、不是 (0,0)、還沒有 locations 列。
@@ -15,8 +17,16 @@
 \set ON_ERROR_STOP on
 \set QUIET on
 \pset footer off
+-- 沒帶 -v apply 就當 0；之後看值不是看有沒有定義（-v apply=0 也是試跑）
+\if :{?apply}
+\else
+\set apply 0
+\endif
 
 BEGIN;
+
+-- 補資料期間擋住程式寫 locations（只擋寫不擋讀），免得會員同時存同一篇多寫一列
+LOCK TABLE locations IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TEMP TABLE _bf_target ON COMMIT DROP AS
 SELECT p.id
@@ -84,7 +94,7 @@ SELECT 'nearby_taipei_main_20km' AS check, count(*) AS n
    AND posts.end_date >= now()
    AND posts.status = 0;
 
-\if :{?apply}
+\if :apply
 COMMIT;
 SELECT 'COMMITTED' AS result;
 \else
