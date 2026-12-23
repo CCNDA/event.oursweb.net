@@ -7,7 +7,7 @@ import * as PostActions from '../actions/PostActions'
 import * as MapActions from '../actions/MapActions'
 import Helmet from 'react-helmet'
 import { tongwenAuto } from 'shared/utils/tongwen'
-import { getFileExt, checkImageFile } from 'shared/utils/file-utils'
+import { ogImages, ogDescription } from 'shared/utils/og-utils'
 import connectI18n from 'shared/components/addon/connect-i18n'
 import counterpart from 'counterpart'
 
@@ -84,23 +84,16 @@ class PostDetailHandler extends Component {
       : this.context.store.host
     const title = detail.title
     const defaultTitle = _T('title.site')
-    const files = typeof detail.file !== 'undefined'
-      ? JSON.parse(detail.file)
-      : []
-
-    const meta = []
-    meta.push({
-      'property': 'og:image',
-      'content': `${protocol}://${host}/images/oursevents@2x.png`
-    })
-    files && files.map(function (file) {
-      if (checkImageFile(file)) {
-        meta.push({
-          'property': 'og:image',
-          'content': `${protocol}://${host}/uploads/${file}`
-        })
-      }
-    })
+    // A1（小薇 12/22 工單）：分享卡用這則的海報（第一張在最前面），沒圖才用 logo；
+    // 補 og:description、twitter:card（原本 logo 永遠排第一，FB／LINE 預覽每則都是 logo）
+    const meta = ogImages(detail.file, `${protocol}://${host}`)
+      .map((src) => ({ 'property': 'og:image', 'content': src }))
+    const desc = ogDescription(detail.content)
+    if (desc) {
+      meta.push({ 'property': 'og:description', 'content': desc })
+      meta.push({ 'name': 'twitter:description', 'content': desc })
+    }
+    meta.push({ 'name': 'twitter:card', 'content': 'summary_large_image' })
     meta.push({ 'property': 'og:type', 'content': 'article' })
     meta.push({ 'property': 'article:publisher', 'content': 'https://www.facebook.com/CCNDA/' })
 

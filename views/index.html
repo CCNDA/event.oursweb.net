@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta http-equiv="x-ua-compatible" content="ie=edge" />
   <title>{{ head.title | safe }}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta property="fb:app_id" content="826505614102721" />
   <meta property="og:title" content="{{ head.title | safe }}" />
   <meta property="og:url" content="{{ pageUrl }}" /> {{ head.meta | safe }}
@@ -28,7 +28,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-title" content="活動訊息佈告" />
   <link rel="alternate" type="application/atom+xml" title="RSS" href="{{ siteUrl }}/rss" /> {% if env.NODE_ENV != 'development' %} {% for style in assets.style %}
-  <link rel="stylesheet" href="{{ style }}" media="screen, projection" /> {% endfor %} {% endif %} {% if env.NODE_ENV == 'production' %}
+  <link rel="stylesheet" href="{{ style }}{% if assets.hash %}?v={{ assets.hash }}{% endif %}" media="screen, projection" /> {% endfor %} {% endif %} {% if env.NODE_ENV == 'production' %}
   <link rel="stylesheet" href="//cdnjs.cloudflare.com/ajax/libs/outdated-browser/1.1.2/outdatedbrowser.min.css" media="screen, projection"
   /> {% endif %} {{ stateFromServer | safe }}
 </head>
@@ -84,7 +84,7 @@
 
   </script>
   {% endif %} {% if env.NODE_ENV != 'debug' %} {% for script in assets.script %}
-  <script src="{{ script }}"></script>
+  <script src="{{ script }}{% if assets.hash %}?v={{ assets.hash }}{% endif %}"></script>
   {% endfor %} {% endif %}
 </body>
 

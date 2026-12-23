@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { isEmpty } from 'lodash'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
 import Nearby from './NearbyComponent'
+import LineShareButton from './LineShareButton'
 import {
   toShortDate
 } from 'shared/utils/date-utils'
@@ -10,11 +11,6 @@ import {
   ShareButtons,
   generateShareIcon
 } from 'react-share'
-
-let line
-if (process.env.BROWSER) {
-  line = require('react-line-social')
-}
 
 export default class OgComponent extends Component {
 
@@ -27,14 +23,6 @@ export default class OgComponent extends Component {
 
   constructor (props) {
     super(props)
-  }
-
-  renderLineShare () {
-    if (line) {
-      return <div className={'image line'}><line.Share type={'c'} /></div>
-    } else {
-      return <div />
-    }
   }
 
   renderList = (posts, isFetching) => {
@@ -54,7 +42,7 @@ export default class OgComponent extends Component {
             ? toShortDate(item.endDate)
             : toShortDate(item.startDate) + ' ~'
             return (
-              <Link key={item.id} className="item" to={`/w/${item.id}`}>
+              <Link key={item.id} className="item title-clamp" to={`/w/${item.id}`}>
                 <div className="more">
                   <div className="ui orange horizontal label">
                     { eventDate }
@@ -118,7 +106,7 @@ export default class OgComponent extends Component {
               <TwitterShareButton {...shareInfo}>
                 <TwitterIcon size={shareIconSize} round />
               </TwitterShareButton>
-              { this.renderLineShare() }
+              <LineShareButton url={shareInfo.url} size={shareIconSize} />
             </div>
             <div className="ui hidden divider" />
             <a href={`https://church.oursweb.net/church.php?pkey=${og.cid}`}
