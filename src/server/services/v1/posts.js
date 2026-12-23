@@ -298,7 +298,8 @@ export default new Resource('posts', {
 
       if (post.id) {
         try {
-          yield Location.syncPost(post.id, body.lat, body.lng)
+          // 用存檔後的經緯度：沒帶 lat 的部分更新保持原位置，清空的會刪掉 locations 列
+          yield Location.syncPost(post.id, post.lat, post.lng)
         } catch (err) { console.error('[locations] 修改活動更新地點失敗 post#' + post.id, err.message) }
       }
 
@@ -324,7 +325,7 @@ export default new Resource('posts', {
       if (post.id) {
         try {
           yield Location.destroy(post.id)
-        } catch (err) {debug('dev')('Database ERROR: destroy geometry, postgres ONLY')}
+        } catch (err) { console.error('[locations] 刪除活動移除地點失敗 post#' + post.id, err.message) }
       }
 
       this.type = 'json'

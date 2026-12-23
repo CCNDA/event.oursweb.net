@@ -50,8 +50,8 @@ describe('locations：pointFrom（活動 lat/lng → [lng, lat]）', function ()
     expect(pointFrom(25.0478, 121.517)).to.deep.equal([121.517, 25.0478])
     expect(pointFrom('25.0478', '121.517')).to.deep.equal([121.517, 25.0478])
   })
-  it('缺值、空字串、非數字、超出範圍、(0, 0) → null', function () {
-    ;[[null, 121], [25, undefined], ['', 121], ['abc', 121], [91, 121], [25, 181], [-91, 0], [0, 0]].forEach(([a, b]) => {
+  it('缺值、空字串、空白、非數字、Infinity、超出範圍、(0, 0) → null', function () {
+    ;[[null, 121], [25, undefined], ['', 121], [' ', 121], [25, '  '], ['abc', 121], [Infinity, 121], [91, 121], [25, 181], [-91, 0], [0, 0], [{}, 121], [[25], 121]].forEach(([a, b]) => {
       expect(pointFrom(a, b), JSON.stringify([a, b])).to.equal(null)
     })
   })
@@ -60,15 +60,18 @@ describe('locations：pointFrom（活動 lat/lng → [lng, lat]）', function ()
 describe('locations：syncPost', function () {
   const Loc = db.locations
   const origCou = Loc.createOrUpdate
+  const origDestroy = Loc.destroy
   const origDialect = models.sequelize.options.dialect
   let calls
 
   beforeEach(function () {
     calls = []
-    Loc.createOrUpdate = function* (postId, info) { calls.push([postId, info.geometry]); return { postId } }
+    Loc.createOrUpdate = function* (postId, info) { calls.push(['write', postId, info.geometry]); return { postId } }
+    Loc.destroy = function* (postId) { calls.push(['destroy', postId]); return null }
   })
   afterEach(function () {
     Loc.createOrUpdate = origCou
+    Loc.destroy = origDestroy
     models.sequelize.options.dialect = origDialect
   })
 
@@ -79,14 +82,17 @@ describe('locations：syncPost', function () {
   it('postgres＋有效經緯度 → createOrUpdate(post, [lng, lat])', function *() {
     models.sequelize.options.dialect = 'postgres'
     yield Loc.syncPost(7, 25.0478, 121.517)
-    expect(calls).to.deep.equal([[7, [121.517, 25.0478]]])
+    expect(calls).to.deep.equal([['write', 7, [121.517, 25.0478]]])
   })
-  it('postgres＋沒有經緯度 → skip', function *() {
+  it('postgres＋經緯度清空／無效／(0,0) → 刪掉 locations 列（不留在舊位置）', function *() {
     models.sequelize.options.dialect = 'postgres'
-    expect(yield Loc.syncPost(7, null, null)).to.equal('skip')
-    expect(calls).to.deep.equal([])
+    yield Loc.syncPost(7, null, null)
+    yield Loc.syncPost(8, 0, 0)
+    yield Loc.syncPost(9, 95, 121)
+    expect(calls).to.deep.equal([['destroy', 7], ['destroy', 8], ['destroy', 9]])
   })
   it('destroy：沒有 locations 列 → 回 null，不丟錯', function *() {
+    Loc.destroy = origDestroy
     yield models.sequelize.sync({ force: true })
     expect(yield Loc.destroy(12345)).to.equal(null)
   })
@@ -124,7 +130,7 @@ describe('locations：寫入點（會員新增、修改都要同步）', functio
     yield models.sequelize.sync({ force: true })
     member = yield models.users.create({ email: 'member@example.org', name: 'member', passwd: yield hashOf('secret123'), status: 1 })
     calls = []
-    Loc.syncPost = function* (postId, lat, lng) { calls.push([+postId, +lat, +lng]); return 'ok' }
+    Loc.syncPost = function* (postId, lat, lng) { calls.push([+postId, lat === null ? null : +lat, lng === null ? null : +lng]); return 'ok' }
   })
   afterEach(function () { Loc.syncPost = origSync })
   after(function () { server.close() })
@@ -138,13 +144,42 @@ describe('locations：寫入點（會員新增、修改都要同步）', functio
     expect(calls).to.deep.equal([[id, 25.0478, 121.517]])
   })
 
-  it('會員修改活動（PUT /api/v1/posts/:hid）→ 同步 locations', function *() {
+  it('會員修改活動（PUT /api/v1/posts/:hid）→ 用存檔後的經緯度同步 locations', function *() {
     const post = yield models.posts.create({ uid: member.id, title: 't', content: 'c', status: 0 })
     const token = 'JWT ' + jwtHelper({ id: member.id, email: member.email }, false)
     const res = yield call(supertest(server).put('/api/v1/posts/' + hashids.encode(post.id)).set('Authorization', token)
       .send(payload({ lat: 24.1477, lng: 120.6736 })))
     expect(res.status).to.equal(201)
     expect(calls).to.deep.equal([[post.id, 24.1477, 120.6736]])
+  })
+
+  it('修改時沒帶經緯度（部分更新）→ 用原本存的經緯度同步，位置不被清掉', function *() {
+    const post = yield models.posts.create({ uid: member.id, title: 't', content: 'c', status: 0, lat: 25.0478, lng: 121.517 })
+    const token = 'JWT ' + jwtHelper({ id: member.id, email: member.email }, false)
+    const res = yield call(supertest(server).put('/api/v1/posts/' + hashids.encode(post.id)).set('Authorization', token)
+      .send(payload({})))
+    expect(res.status).to.equal(201)
+    expect(calls).to.deep.equal([[post.id, 25.0478, 121.517]])
+  })
+
+  it('API 不收 lat: null（type number 擋下）→ 回驗證錯誤、不同步', function *() {
+    const post = yield models.posts.create({ uid: member.id, title: 't', content: 'c', status: 0, lat: 25.0478, lng: 121.517 })
+    const token = 'JWT ' + jwtHelper({ id: member.id, email: member.email }, false)
+    const res = yield call(supertest(server).put('/api/v1/posts/' + hashids.encode(post.id)).set('Authorization', token)
+      .send(payload({ lat: null, lng: null })))
+    expect(res.status).to.equal(200)
+    expect(calls).to.deep.equal([])
+  })
+
+  it('修改時把經緯度改成 (0, 0)（畫面清掉地點）→ 用存檔後的 (0, 0) 同步（syncPost 會刪 locations 列）', function *() {
+    const post = yield models.posts.create({ uid: member.id, title: 't', content: 'c', status: 0, lat: 25.0478, lng: 121.517 })
+    const token = 'JWT ' + jwtHelper({ id: member.id, email: member.email }, false)
+    const res = yield call(supertest(server).put('/api/v1/posts/' + hashids.encode(post.id)).set('Authorization', token)
+      .send(payload({ lat: 0, lng: 0 })))
+    expect(res.status).to.equal(201)
+    const saved = yield models.posts.findOne({ where: { id: post.id } })
+    expect(saved.lat).to.equal(0)
+    expect(calls).to.deep.equal([[post.id, 0, 0]])
   })
 
   it('同步失敗 → 活動照樣存好（201），錯誤寫進 log 而不是吞掉', function *() {
