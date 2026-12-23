@@ -6,15 +6,17 @@ import request from 'superagent'
 
 const User = db.users
 
+// 直接打 apex：www 會 301，superagent 跟 301 時會把 POST 改成 GET、內容丟掉
+export const TWB_LOGIN_URL = 'https://taiwanbible.com/web/api/login.jsp'
+
 export function twbAuth ({ email, password }) {
   return new Promise((resolve, reject) => {
-    process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0'
+    // 照常驗對方憑證（不再全域關閉 TLS 驗證）；帳密放 POST 內容，不放網址
     request
-      .get('https://www.taiwanbible.com/web/api/login.jsp')
+      .post(TWB_LOGIN_URL)
+      .type('form')
       .set('Accept', 'json')
-      .query({'email': email})
-      .query({'password': password})
-      .query({'accessID': conifg.twb.ACCESS_ID})
+      .send({ email: email, password: password, accessID: conifg.twb.ACCESS_ID })
       .end(function (err, res) {
         if (!err && res.body) {
           const user = res.body
