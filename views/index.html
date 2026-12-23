@@ -11,7 +11,8 @@
   <meta property="og:url" content="{{ pageUrl }}" /> {{ head.meta | safe }}
   <meta name="author" content="中華基督教網路發展協會 Chinese Christian Network Development Association" />
   <meta name="description" content="{{ seo.description }}" />
-  <link rel="canonical" href="{{ seo.canonical }}" />
+  {% if seo.robots %}<meta name="robots" content="{{ seo.robots }}" />{% endif %}
+  {% if seo.canonical %}<link rel="canonical" href="{{ seo.canonical }}" />{% endif %}
   {% if seo.jsonLd %}<script type="application/ld+json">{{ seo.jsonLd | safe }}</script>{% endif %}
   {% if seo.breadcrumbLd %}<script type="application/ld+json">{{ seo.breadcrumbLd | safe }}</script>{% endif %}
   {% if seo.siteLd %}<script type="application/ld+json">{{ seo.siteLd | safe }}</script>{% endif %}

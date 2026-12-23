@@ -34,6 +34,7 @@ const initialState = {
   count: [],
   countStart: [],
   detail: {},
+  detailStatus: null,
   year: null,
   month: null,
   start: null,
@@ -62,17 +63,20 @@ export default createReducer(initialState, {
     ({ errors: action.errors }),
   [SHOW_POST_STARTED]: () => ({
     isFetching: true,
-    detail: {}
+    detail: {},
+    detailStatus: null
   }),
   [SHOW_POST_COMPLETED]: (state, action) => {
     return ({
       errors: {},
       detail: action.detail,
+      detailStatus: 200,
       isFetching: false
     })
   },
   [SHOW_POST_FAILED]: (state, action) => ({
     errors: action.errors,
+    detailStatus: action.status || 0,   // 0＝沒有 HTTP 狀態（連不上等）
     isFetching: false
   }),
   [LIST_POST_RELOADED]: () => ({

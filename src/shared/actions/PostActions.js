@@ -342,7 +342,9 @@ export function show (id) {
     } catch (err) {
       return dispatch({
         type: SHOW_POST_FAILED,
-        errors: err.message
+        errors: err.message,
+        // 404＝真的沒有這則（appView 回 404＋noindex）；其他（403 是 API 讀資料庫出錯、0 是連不上）→ 503（Asana 1221744679261300）
+        status: (err && err.status) || 0
       })
     }
   }
