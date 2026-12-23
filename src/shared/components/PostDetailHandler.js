@@ -98,9 +98,11 @@ class PostDetailHandler extends Component {
 
     // 沒載到活動時不出「undefined | …」（Asana 1221744679261300）：找不到 → 「找不到這則活動｜活動訊息佈告」（小薇 12/24 回讀：跟活動頁、404 頁同格式），其他（讀取中、讀取失敗）→ 站名
     // B5（小薇 12/23 工單 R-vera-1223-01）：標題一律「活動名稱｜活動訊息佈告」，不再接場地名；og:title 不帶後綴（seo.js pageSeo 的 ogTitle）
+    // 純空白標題當成沒有標題（跟 seo.js 的 ogTitle 一樣先 trim 再判斷；小雙 12/24 審查備註）
+    const trimmedTitle = String(title || '').trim()
     let pageTitle
-    if (title) {
-      pageTitle = `${String(title).trim()}｜${_T('title.site_short')}`
+    if (trimmedTitle) {
+      pageTitle = `${trimmedTitle}｜${_T('title.site_short')}`
     } else {
       pageTitle = detailStatus === 404 ? `${_T('title.post_notfound')}｜${_T('title.site_short')}` : defaultTitle
     }

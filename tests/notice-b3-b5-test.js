@@ -153,6 +153,13 @@ describe('B3／B5：整頁（真的 API＋appView）', function () {
     expect(ogTitleOf(res.text)).to.equal('愛 &amp; 盼望 &lt;聖誕&gt; &quot;特會&quot;')
   })
 
+  it('B5：純空白標題不會變成「｜活動訊息佈告」（小雙備註）', function *() {
+    const p = yield* post({ title: '   ' })
+    const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
+    expect(titleOf(res.text)).to.not.match(/^｜/)
+    expect(titleOf(res.text)).to.equal('活動訊息佈告 OursEvents')
+  })
+
   it('B5：找不到的活動標題也是新格式「找不到這則活動｜活動訊息佈告」', function *() {
     const res = yield call(supertest(server).get('/w/' + hashids.encode(99999)))
     expect(res.status).to.equal(404)
