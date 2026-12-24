@@ -212,7 +212,13 @@ export function siteJsonLd () {
         alternateName: '活動訊息佈告',
         description: SITE_DESCRIPTION,
         inLanguage: 'zh-Hant',
-        publisher: { '@id': SITE_BASE + '/#organization' }
+        publisher: { '@id': SITE_BASE + '/#organization' },
+        // B4（小薇 12/23 工單）：站內搜尋；/search?q=… 會直接帶出結果（SearchHandler）
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: { '@type': 'EntryPoint', urlTemplate: SITE_BASE + '/search?q={search_term_string}' },
+          'query-input': 'required name=search_term_string'
+        }
       },
       {
         '@type': 'Organization',
