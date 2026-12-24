@@ -8,6 +8,7 @@ import Helmet from 'react-helmet'
 import moment from 'moment'
 import queryString from 'query-string'
 import connectI18n from 'shared/components/addon/connect-i18n'
+import { SR_ONLY, pageOgMeta } from 'shared/utils/page-head'
 
 class CalHandler extends Component {
 
@@ -65,9 +66,12 @@ class CalHandler extends Component {
     const { dispatch, _T } = this.props
     const title = _T('title.cal')
     const defaultTitle = _T('title.site')
+    // B4：這頁唯一的 H1＋分享預覽的圖與描述
+    const host = process.env.BROWSER ? window.location.host : this.context.store.host
     return (
       <div>
-        <Helmet title={`${title} | ${defaultTitle}`} />
+        <Helmet title={`${title} | ${defaultTitle}`} meta={pageOgMeta(host, _T('page_head.cal_desc'))} />
+        <h1 style={SR_ONLY}>{_T('page_head.cal_h1')}</h1>
         <Cal
           {...bindActionCreators(PostActions, dispatch)}
           {...this.props}
