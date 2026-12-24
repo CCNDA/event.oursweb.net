@@ -30,6 +30,12 @@ describe("B1：organizer.name 去掉分區後綴", function () {
     expect(organizerDisplayName("某某教會")).to.equal("某某教會")
     expect(organizerDisplayName("|松山區")).to.equal("|松山區")
   })
+  it("純空白 ocname → 跳過、用下一個（發布者名稱）；全都空白 → 不出 organizer（不出空的 Organization）", function () {
+    const a = eventJsonLd(Object.assign({}, POST, { ocname: "   ", "user.name": "王小明" }))
+    expect(a.organizer).to.deep.equal({ "@type": "Organization", name: "王小明" })   // 不是自己的 ocname → 不掛 /c/
+    const b = eventJsonLd(Object.assign({}, POST, { ocname: "   ", "user.name": " " }))
+    expect(b).to.not.have.property("organizer")
+  })
   it("JSON-LD：name 去後綴，organizer.url 照舊掛名錄教會頁", function () {
     const ld = eventJsonLd(POST)
     expect(ld.organizer.name).to.equal("台灣國際基督教會")
@@ -47,6 +53,13 @@ describe("B1：addressCountry 用 ISO 兩碼", function () {
     expect(countryCode("坦尚尼亞")).to.equal("坦尚尼亞")
     expect(countryCode("  ")).to.equal(null)
     expect(countryCode(null)).to.equal(null)
+  })
+  it("中國大陸 → CN；原型上的名字（toString、constructor、__proto__）不會拿到函式，照原字", function () {
+    expect(countryCode("中國大陸")).to.equal("CN")
+    expect(countryCode("toString")).to.equal("toString")
+    expect(countryCode("constructor")).to.equal("constructor")
+    expect(countryCode("__proto__")).to.equal("__proto__")
+    expect(eventJsonLd(Object.assign({}, POST, { country: "toString" })).location.address.addressCountry).to.equal("toString")
   })
   it("JSON-LD：location.address.addressCountry 是 TW", function () {
     expect(eventJsonLd(POST).location.address.addressCountry).to.equal("TW")

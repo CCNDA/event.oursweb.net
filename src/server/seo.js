@@ -116,7 +116,7 @@ function clean (obj) {
 // B1（小薇 12/23 工單 R-vera-1223-01）：addressCountry 用 ISO 3166-1 兩碼；對照表沒有的國名照原字（schema.org 也收國名）
 const COUNTRY_CODE = {
   台灣: 'TW', 臺灣: 'TW', 中華民國: 'TW', Taiwan: 'TW',
-  香港: 'HK', 澳門: 'MO', 中國: 'CN', 馬來西亞: 'MY', 新加坡: 'SG',
+  香港: 'HK', 澳門: 'MO', 中國: 'CN', 中國大陸: 'CN', 馬來西亞: 'MY', 新加坡: 'SG',
   美國: 'US', 加拿大: 'CA', 澳洲: 'AU', 紐西蘭: 'NZ', 日本: 'JP', 韓國: 'KR',
   英國: 'GB', 印尼: 'ID', 菲律賓: 'PH', 泰國: 'TH', 越南: 'VN'
 }
@@ -124,7 +124,9 @@ export function countryCode (country) {
   if (typeof country !== 'string') return null
   const c = country.trim()
   if (!c) return null
-  return COUNTRY_CODE[c] || (/^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : c)
+  // 只認對照表自己的鍵：「toString」「constructor」這種原型上的名字不能拿到函式（小雙 12/24）
+  if (Object.prototype.hasOwnProperty.call(COUNTRY_CODE, c)) return COUNTRY_CODE[c]
+  return /^[A-Za-z]{2}$/.test(c) ? c.toUpperCase() : c
 }
 
 // B1：主辦單位對外名稱去掉分區後綴（名錄 ocname 有「台灣國際基督教會|松山區」這種）；去完是空的就照原字
@@ -196,12 +198,14 @@ export function eventJsonLd (post) {
     }
   }
 
-  const organizerName = post.ocname || post['user.usersInfo.ocname'] || post['user.name'] ||
-    (post.user && post.user.name)
+  // 主辦單位：ocname → 發布者會員資料的 ocname → 發布者名稱；純空白的跳過（小雙 12/24：不出空的 Organization）
+  const organizerRaw = [post.ocname, post['user.usersInfo.ocname'], post['user.name'], post.user && post.user.name]
+    .filter((v) => typeof v === 'string' && v.trim())[0] || null
+  const organizerName = organizerRaw ? organizerDisplayName(organizerRaw) : null
   // organizer.url：主辦單位是這則自己的 ocname、而且有名錄 cid → 本站的教會頁 /c/:cid
   // （Search Console 12/22「url 欄位未填（位於 organizer）」1,356 項；Asana 1221744679968056）
   // 會員資料的 'user.usersInfo.cid' 經 hashids.encodeJson 會被編成 hid，不能直接放網址，所以只用 post.cid
-  const cid = post.ocname && organizerName === post.ocname ? churchId(post.cid) : null
+  const cid = organizerRaw && organizerRaw === post.ocname ? churchId(post.cid) : null
   return clean({
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -215,7 +219,7 @@ export function eventJsonLd (post) {
     description: summary(post.content, 300) || null,
     offers,
     organizer: organizerName
-      ? clean({ '@type': 'Organization', name: organizerDisplayName(organizerName), url: cid ? canonicalUrl('/c/' + cid) : null })
+      ? clean({ '@type': 'Organization', name: organizerName, url: cid ? canonicalUrl('/c/' + cid) : null })
       : null,
     url
   })
