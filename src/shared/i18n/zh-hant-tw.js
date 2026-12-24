@@ -10,6 +10,8 @@ module.exports = {
   },
   title: {
     site: '活動訊息佈告 OursEvents',
+    site_short: '活動訊息佈告',
+    page_notfound: '找不到這個頁面',
     home: '首頁',
     login: '登入',
     logout: '登出',

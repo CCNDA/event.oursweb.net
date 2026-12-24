@@ -252,7 +252,9 @@ export default function(app) {
       pageUrl = this.href.replace(/^http/, 'https')
       pageUrl = location.pathname === '/sync/token' ? siteUrl : pageUrl
 
-      const seo = pageSeo(location.pathname, store.getState())
+      // B3：落到 <Route path="*">（NotFound）的網址＝沒定義的路徑 → 404（原本 200 軟 404）
+      const routeNotFound = !!(renderProps.routes || []).some((r) => r && r.path === '*')
+      const seo = pageSeo(location.pathname, store.getState(), { routeNotFound })
 
       // react-helmet 1.x 的 title 是數字實體（&#x6D3B;…）→ 還原成 UTF-8 原字，樣板 autoescape 再跳脫一次
       const pageTitle = decodeEntities(head && head.title)   // /admin、/e/ 這類頁沒有 Helmet：head 是 undefined（1.5.0 12/23 上線回滾）

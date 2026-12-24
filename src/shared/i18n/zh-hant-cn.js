@@ -10,6 +10,8 @@ module.exports = {
   },
   title: {
     site: '活动讯息布告 OursEvents',
+    site_short: '活动讯息布告',
+    page_notfound: '找不到这个页面',
     home: '首页',
     login: '登入',
     logout: '登出',

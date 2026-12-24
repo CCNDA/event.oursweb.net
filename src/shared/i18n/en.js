@@ -10,6 +10,8 @@ module.exports = {
   },
   title: {
     site: 'OursEvents',
+    site_short: 'OursEvents',
+    page_notfound: 'Page not found',
     home: 'Home',
     login: 'Log In',
     logout: 'Log Out',
