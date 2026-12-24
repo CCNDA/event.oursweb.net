@@ -109,15 +109,15 @@ describe('AIO 2：parseTimeRange', function () {
 describe('AIO 2：offers（真資料）', function () {
   it('「費用：2300元，2027/1/4止」（台灣）→ 2300 TWD（日期不算金額）', function () {
     expect(eventJsonLd(real('0K0g6UYZ')).offers).to.deep.equal({
-      '@type': 'Offer', price: 2300, priceCurrency: 'TWD', url: SITE_BASE + '/w/0K0g6UYZ'
+      '@type': 'Offer', price: '2300', priceCurrency: 'TWD', url: SITE_BASE + '/w/0K0g6UYZ'
     })
   })
   it('「HK$2,430」→ 2430 HKD；「註冊生或旁聽生一律為HK$1160」→ 1160 HKD', function () {
-    expect(eventJsonLd(real('bqQNRIAg')).offers).to.include({ price: 2430, priceCurrency: 'HKD' })
-    expect(eventJsonLd(real('LEYgkUmb')).offers).to.include({ price: 1160, priceCurrency: 'HKD' })
+    expect(eventJsonLd(real('bqQNRIAg')).offers).to.include({ price: '2430', priceCurrency: 'HKD' })
+    expect(eventJsonLd(real('LEYgkUmb')).offers).to.include({ price: '1160', priceCurrency: 'HKD' })
   })
   it('「活動完全免費！」→ price 0、幣別照國家', function () {
-    expect(eventJsonLd(real('KeYYZFVB')).offers).to.include({ price: 0, priceCurrency: 'TWD' })
+    expect(eventJsonLd(real('KeYYZFVB')).offers).to.include({ price: '0', priceCurrency: 'TWD' })
   })
   it('兩個金額（$600…學費$560、修分$4950;旁聽生$3,450）→ 不給 offers', function () {
     expect(eventJsonLd(real('Bdg4Dh5e'))).to.not.have.property('offers')
@@ -133,7 +133,7 @@ describe('AIO 2：offers（真資料）', function () {
   })
   it('fee 欄位有值優先於內文', function () {
     const p = Object.assign({}, real('Dzb6ghPX'), { fee: '新台幣 500 元' })
-    expect(eventJsonLd(p).offers).to.include({ price: 500, priceCurrency: 'TWD' })
+    expect(eventJsonLd(p).offers).to.include({ price: '500', priceCurrency: 'TWD' })
   })
   describe('parseFee：小雙 12/22 反例（寧可不給、不給錯的）', function () {
     const cases = [
@@ -473,7 +473,7 @@ describe('AIO 2／5：「【時間】14:00」括號後沒冒號（小布 12/22 �
     const ld = eventJsonLd(real('BdgzZh5e'))
     expect(ld.startDate).to.equal('2026-12-27T13:00+08:00')
     expect(ld.endDate).to.equal('2026-12-27T14:30+08:00')
-    expect(ld.offers).to.include({ price: 0 })
+    expect(ld.offers).to.include({ price: '0' })
   })
   it('標籤寫法：有冒號、括號＋冒號、括號沒冒號都收；沒括號也沒冒號的不收', function () {
     const t = (line) => eventFacts({ content: line, startDate: '2027-01-21T16:00:00.000Z', endDate: '2027-01-21T16:00:00.000Z', country: '台灣' }).clock
