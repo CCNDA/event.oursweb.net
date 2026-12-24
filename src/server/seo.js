@@ -212,6 +212,8 @@ export function eventJsonLd (post, now) {
     const validFrom = taipeiIso(post.openDate) || taipeiIso(post.createdAt)
     if (validFrom) offers.validFrom = validFrom
     const close = parseDate(post.closeDate)
+    // availability 照「這次請求當下」的時間算：活動頁若被 Cloudflare（或任何 CDN）快取，
+    // 這個值會停在快取當時，不會在截止後自己變 SoldOut（小布 12/24 審 PR #32）
     const at = parseDate(now) || new Date()
     offers.availability = close && close.getTime() < at.getTime()
       ? 'https://schema.org/SoldOut'
