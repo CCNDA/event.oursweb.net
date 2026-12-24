@@ -136,6 +136,8 @@ describe("B4：整頁（真的 API＋appView）", function () {
     expect(res.status).to.equal(200)
     expect(res.text).to.contain("聖誕佈道會")
     expect(res.text).to.not.contain("青年營")
+    // 標題那行有下間距，不會被下面 .ui.cards 的負邊界蓋住（小薇回讀）
+    expect(res.text).to.match(/<h4 style="margin-bottom:1em;"[^>]*>/)
     const none = yield call(supertest(server).get("/search"))
     expect(none.status).to.equal(200)
     expect(none.text).to.not.contain("聖誕佈道會")

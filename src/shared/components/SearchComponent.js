@@ -24,8 +24,10 @@ export default class Search extends Component {
       <main className="ui has-header grid centered container">
         <div className="sixteen wide tablet twelve wide computer column">
           <div className="row">
+            {/* 小薇 12/24 回讀：伺服器端先畫出的卡片清單（.ui.cards）上緣是 -14px，會蓋住這行一半；
+                留 1em 間距（瀏覽器接手後換成捲動清單也不會擠） */}
             {search.pattern
-              && (<h4>
+              && (<h4 style={{ marginBottom: '1em' }}>
                 <Translate
                   content="search.title"
                   keyword={tongwenAutoStr(search.pattern, this.props.defaultLocale)}/>
