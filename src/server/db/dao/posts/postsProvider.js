@@ -719,14 +719,27 @@ exports.loadAllPostId = function *() {
   })
 }
 
+// 台北今天 0 點（UTC+8，沒有日光節約）的 Date
+function taipeiMidnight (now) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
+    (now.getUTCHours() >= 16 ? 24 * 3600 * 1000 : 0))
+}
+
 // sitemap.xml 用：公開活動的 id 與最後修改時間（新的在前，最多 50000 則）
 // sitemap：全部公開活動，照 id 由小到大（分檔穩定：舊活動不會因為別則更新而換檔）；不再設 5 萬上限（改分檔）
-exports.loadPublicForSitemap = function *() {
+// B2（小薇 12/23 工單 R-vera-1223-01）：只收還沒結束＋一年內結束的活動（結束日 >= 台北今天 0 點往前 365 天）；
+// 更舊的活動頁照常 200、只是不列進 sitemap。12/23 正式庫副本：公開 74,732 則 → 約 6,263 則
+exports.SITEMAP_KEEP_DAYS = 365
+exports.sitemapCutoff = function (now) {
+  return new Date(taipeiMidnight(now || new Date()).getTime() - exports.SITEMAP_KEEP_DAYS * 24 * 3600 * 1000)
+}
+exports.loadPublicForSitemap = function *(now) {
   return yield Post.findAll({
     attributes: ['id', 'updated_at'],
     order: [[ 'id', 'ASC' ]],
     where: {
-      status: 0
+      status: 0,
+      endDate: { [Op.gte]: exports.sitemapCutoff(now) }
     },
     raw: true
   })
@@ -734,16 +747,14 @@ exports.loadPublicForSitemap = function *() {
 
 // /llms.txt 的近期活動：公開、還沒結束（結束日 >= 台北今天 0 點）、30 天內才開始的（排除 2017～2037 這種長期刊登），開始日近的在前
 exports.loadUpcomingForLlms = function *(limit) {
-  const now = new Date()
-  const taipeiMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
-    (now.getUTCHours() >= 16 ? 24 * 3600 * 1000 : 0))
+  const midnight = taipeiMidnight(new Date())
   return yield Post.findAll({
     attributes: ['id', 'title', 'startDate', 'endDate', 'place', 'city', 'prop'],
     order: [[ 'startDate', 'ASC' ], [ 'id', 'ASC' ]],
     where: {
       status: 0,
-      endDate: { [Op.gte]: taipeiMidnight },
-      startDate: { [Op.gte]: new Date(taipeiMidnight.getTime() - 30 * 24 * 3600 * 1000) }
+      endDate: { [Op.gte]: midnight },
+      startDate: { [Op.gte]: new Date(midnight.getTime() - 30 * 24 * 3600 * 1000) }
     },
     limit: limit || 100,
     raw: true
