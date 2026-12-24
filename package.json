@@ -1,6 +1,6 @@
 {
   "name": "react-isomorphic-bundle",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "react isomorphic bundle",
   "main": "lib/index.js",
   "resolutions": {

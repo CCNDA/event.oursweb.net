@@ -649,9 +649,10 @@ exports.search = function* (pattern, status, offset = 0, limit = 20) {
       'lat',
       'lng'
     ],
+    // 公開搜尋（不用登入）：users 只拿來 inner join 篩掉沒有會員的文章，不帶任何會員欄位（email 不外露，2026-12-24）
     include: [{
       model: User,
-      attributes: ['email'],
+      attributes: [],
       required: true
     }],
     where: {
