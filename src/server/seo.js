@@ -351,6 +351,11 @@ export function pageSeo (pathname, state) {
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
   const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
+  // B4（小布 12/24 審查建議）：站內搜尋結果頁（/search 有帶關鍵字）不收錄、連結照跟；/search 本身照舊
+  const searchPattern = state && state.search && state.search.pattern
+  if (/^\/search\/?$/.test(pathname || '') && typeof searchPattern === 'string' && searchPattern.trim()) {
+    out.robots = 'noindex, follow'
+  }
   if (c && propName(c[1]) && Number(c[1]) > 0) {
     out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
     return out

@@ -140,4 +140,17 @@ describe("B4：整頁（真的 API＋appView）", function () {
     expect(none.status).to.equal(200)
     expect(none.text).to.not.contain("聖誕佈道會")
   })
+  it("/search?q=… → robots noindex, follow；/search 沒帶 q、q 是空白 → 沒有 robots（小布建議）", function *() {
+    yield* post({ title: "聖誕佈道會" })
+    const withQ = yield call(supertest(server).get("/search?q=" + encodeURIComponent("聖誕")))
+    expect(withQ.text).to.contain('<meta name="robots" content="noindex, follow" />')
+    for (const u of ["/search", "/search?q=%20%20"]) {
+      const res = yield call(supertest(server).get(u))
+      expect(res.status, u).to.equal(200)
+      expect(res.text, u).to.not.contain('name="robots"')
+    }
+    // 別頁不受影響
+    const home = yield call(supertest(server).get("/"))
+    expect(home.text).to.not.contain('name="robots"')
+  })
 })
