@@ -21,7 +21,7 @@ import co from 'co'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import { resolveUploadPath, uploadKeyOf } from 'src/server/uploadPath'
 import { siteVersion } from 'src/server/version'
-import { pageSeo, buildSitemaps, llmsTxt, decodeEntities } from 'src/server/seo'
+import { pageSeo, buildSitemaps, llmsTxt, decodeEntities, jsonLdString } from 'src/server/seo'
 import { loadPublicForSitemap, loadUpcomingForLlms } from 'src/server/db/dao/posts/postsProvider'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
@@ -52,6 +52,20 @@ export function resetSitemapCache () {
 let sitemapInflight = null
 let sitemapBuilds = 0
 export function sitemapBuildCount () { return sitemapBuilds }
+
+// SSR 狀態塞進 <script>：活動標題／內文是會員輸入的，直接 JSON.stringify 會被
+// </script><script>… 提早結束標籤（stored XSS）。跳脫 < > & U+2028 U+2029
+// （跟 JSON-LD 共用 jsonLdString），輸出仍是合法 JS／JSON，前端 hydration 不受影響
+export function serverStateScript (state) {
+  return renderToString(
+    <script
+      dangerouslySetInnerHTML={{
+        __html: `window.STATE_FROM_SERVER=${jsonLdString(state)};`
+      }}
+    />
+  )
+}
+
 function* sitemaps () {
   if (!sitemapCache.maps || Date.now() - sitemapCache.at > SITEMAP_TTL) {
     if (!sitemapInflight) {
@@ -238,15 +252,7 @@ export default function(app) {
         assets = require('storage/webpack-stats.json')
       }
 
-      const serverState = renderToString(
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `window.STATE_FROM_SERVER=${JSON.stringify(
-              store.getState()
-            )};`,
-          }}
-        />
-      )
+      const serverState = serverStateScript(store.getState())
 
       siteUrl = 'https://' + this.host
       pageUrl = this.href.replace(/^http/, 'https')
