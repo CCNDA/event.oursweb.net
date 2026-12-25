@@ -137,11 +137,21 @@ export function organizerDisplayName (name) {
   return cut || n
 }
 
+// 時間點 → 台北時間 "2026-12-24T00:00+08:00"；讀不出來 → null
+export function taipeiIso (v) {
+  const d = parseDate(v)
+  return d ? new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16) + '+08:00' : null
+}
+
 // 活動頁的 schema.org Event。必要欄位（name、startDate）缺就回 null，不輸出半套
 // post 是 /api/v1/posts/:hid 回的樣子：id 已經是編過的 hid 字串、發布者名稱是攤平的 'user.name'
 // 時間：資料庫只有日期（台北午夜）；內文「時間：」讀得準（單日、UTC+8 地區）才給 "2026-12-27T19:30+08:00"，否則只給日期
 // offers：「費用：」讀得準才給（免費 → price 0；單一金額＋看得出幣別 → 那個價錢）
-export function eventJsonLd (post) {
+//   availability／validFrom（Search Console 12/24 非重大問題，Asana 1221714058031752）：
+//   validFrom ＝ 報名開放日期 openDate（沒有才退回活動建立日 createdAt）；
+//   availability ＝ 報名截止日期 closeDate 已過 → SoldOut，否則 InStock（資料庫沒有名額／額滿欄位）
+// now：只給測試用，平常是現在
+export function eventJsonLd (post, now) {
   if (!post || !post.id || !post.title) return null
   const facts = eventFacts(post)
   const startYmd = facts && facts.startYmd
@@ -152,8 +162,11 @@ export function eventJsonLd (post) {
   let endDate = facts.endYmd
   if (facts.clock) {
     startDate = `${startYmd}T${facts.clock.start}+08:00`
-    // 只解出開始時刻 → 不給 endDate（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
-    endDate = facts.clock.end ? `${startYmd}T${facts.clock.end}+08:00` : null
+    // 只解出開始時刻 → 結束給當天 23:59（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
+    // （Search Console 12/24「endDate 欄位未填」）
+    endDate = `${startYmd}T${facts.clock.end || '23:59'}+08:00`
+  } else if (!endDate) {
+    endDate = `${startYmd}T23:59+08:00`
   }
 
   const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/` + f.split('/').map(encodeURIComponent).join('/'))   // 檔名可能有空白、中文、# ?（小布 12/19）
@@ -196,6 +209,15 @@ export function eventJsonLd (post) {
       priceCurrency: facts.offerCurrency,
       url: reg ? reg[1] : url
     }
+    const validFrom = taipeiIso(post.openDate) || taipeiIso(post.createdAt)
+    if (validFrom) offers.validFrom = validFrom
+    const close = parseDate(post.closeDate)
+    // availability 照「這次請求當下」的時間算：活動頁若被 Cloudflare（或任何 CDN）快取，
+    // 這個值會停在快取當時，不會在截止後自己變 SoldOut（小布 12/24 審 PR #32）
+    const at = parseDate(now) || new Date()
+    offers.availability = close && close.getTime() < at.getTime()
+      ? 'https://schema.org/SoldOut'
+      : 'https://schema.org/InStock'
   }
 
   // 主辦單位：ocname → 發布者會員資料的 ocname → 發布者名稱；純空白的跳過（小雙 12/24：不出空的 Organization）

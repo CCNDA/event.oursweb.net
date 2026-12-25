@@ -55,11 +55,11 @@ describe('AIO 2：JSON-LD 時間（真資料）', function () {
     expect(ld.startDate).to.equal('2027-03-08')
     expect(ld.endDate).to.equal('2027-06-14')
   })
-  it('單日只解出開始時刻（晚上 7 點半）→ startDate 帶時刻、不給 endDate（小雙 12/22）', function () {
+  it('單日只解出開始時刻（晚上 7 點半）→ startDate 帶時刻、endDate 給當天 23:59（小雙 12/22；GSC 12/24 endDate 未填）', function () {
     const p = Object.assign({}, real('0K0m4fYZ'), { content: '時間：晚上 7 點半' })
     const ld = eventJsonLd(p)
     expect(ld.startDate).to.equal('2026-12-26T19:30+08:00')
-    expect(ld).to.not.have.property('endDate')
+    expect(ld.endDate).to.equal('2026-12-26T23:59+08:00')
   })
   it('單日、內文有時間，但國家空白 → 只給日期（不知道時區）', function () {
     const ld = eventJsonLd(Object.assign({}, real('0K0m4fYZ'), { country: '' }))
@@ -109,7 +109,8 @@ describe('AIO 2：parseTimeRange', function () {
 describe('AIO 2：offers（真資料）', function () {
   it('「費用：2300元，2027/1/4止」（台灣）→ 2300 TWD（日期不算金額）', function () {
     expect(eventJsonLd(real('0K0g6UYZ')).offers).to.deep.equal({
-      '@type': 'Offer', price: '2300', priceCurrency: 'TWD', url: SITE_BASE + '/w/0K0g6UYZ'
+      '@type': 'Offer', price: '2300', priceCurrency: 'TWD', url: SITE_BASE + '/w/0K0g6UYZ',
+      availability: 'https://schema.org/InStock'   // 這筆 fixture 沒有報名日期 → 沒有 validFrom、不算截止（GSC 12/24）
     })
   })
   it('「HK$2,430」→ 2430 HKD；「註冊生或旁聽生一律為HK$1160」→ 1160 HKD', function () {
