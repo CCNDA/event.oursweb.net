@@ -19,6 +19,7 @@ module.exports = {
     manage: 'Manage',
     wall: 'All Events',
     wall_cprop: '',
+    wall_today: 'Today & Upcoming',
     post: 'Post It!',
     post_notfound: 'Event not found',
     post_detail: 'Detail',

@@ -147,26 +147,24 @@
   }
 }
 
-.daybox > .event {
-  margin-top: -8px;
+/* 格子下方的小數字：這天開始的活動數（沒有就不顯示），取代原本每天都有的紅點 */
+.daybox {
+  line-height: 1.1;
 }
 
-.event-started:after {
-  content: "";
-  display: block;
-  max-width: 0;
-  height: 0;
-  margin: 0 auto;
-  margin-bottom: -16px;
-  border: 4px solid rgba(251, 22, 0, 0.48);
-  border-radius: 50%;
+.daybox > .day-count {
+  font-size: 0.5em;
+  font-weight: bold;
+  line-height: 1;
+  color: rgba(242, 113, 28, 0.9);
 }
 
 .DayPicker-Day--selected {
   outline: none;
-  .event-started:after {
-    border: 4px solid rgba(255, 255, 255, 0.48);
-  }
+}
+
+.DayPicker-Day--selected .daybox > .day-count {
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .DayPicker--interactionDisabled .DayPicker-Day {

@@ -19,6 +19,7 @@ module.exports = {
     manage: '管理',
     wall: '所有布告',
     wall_cprop: '布告',
+    wall_today: '今天与近期活动',
     post: '张贴新布告',
     post_notfound: '找不到这则活动',
     post_detail: '布告详细资料',

@@ -19,6 +19,7 @@ module.exports = {
     manage: '管理',
     wall: '所有佈告',
     wall_cprop: '佈告',
+    wall_today: '今天與近期活動',
     post: '張貼新佈告',
     post_detail: '佈告詳細資料',
     post_notfound: '找不到這則活動',

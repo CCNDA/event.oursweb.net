@@ -4,6 +4,7 @@ import Cards from 'shared/components/wall/PostCards'
 import DayPicker from 'react-day-picker'
 import { LocaleUtils } from 'react-day-picker/lib/addons'
 import { isSameDay } from 'shared/utils/date-utils'
+import { calDayMark } from 'shared/utils/cal-utils'
 import WallButtons from 'shared/components/wall/WallButtons'
 import { createHistory } from 'history'
 import queryString from 'query-string'
@@ -79,15 +80,6 @@ export default class Cal extends Component {
     }
   }
 
-  getTodayStartCount (date) {
-    if (typeof date !== 'undefined') {
-      const count = this.props.post.countStart[date]
-      return typeof count !== 'undefined' && count !== null ? count : 0
-    } else {
-      return 0
-    }
-  }
-
   setHistory (day) {
     const pathname = window.location.pathname
     const _day = moment(day).format('YYYY-MM-DD')
@@ -116,26 +108,15 @@ export default class Cal extends Component {
     this.props.fetchList(post.offset, post.limit, this.state.date)
   }
 
+  // 格子下方的小數字＝這天開始的活動數；沒有就不標（原本的紅點在活動多的月份幾乎每天都有，看不出差別）
   renderDay = (day) => {
     const date = day.getDate()
-    const count = this.getTodayStartCount(date)
+    const mark = calDayMark(this.props.post, date)
 
     return (
       <div className="daybox">
-        { count > 0 &&
-          (<div className="day event">
-            <div className="event-started">
-              { date }
-            </div>
-          </div>)
-        }
-        { count === 0 &&
-          (<div className="day">
-            <div className="event-none">
-              { date }
-            </div>
-          </div>)
-        }
+        <div className="day">{ date }</div>
+        { mark.label && <div className="day-count">{ mark.label }</div> }
       </div>
     )
   }
