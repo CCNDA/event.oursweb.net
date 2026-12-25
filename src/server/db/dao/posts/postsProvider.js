@@ -11,7 +11,8 @@ import {
   isEmpty,
   isFinite
 } from 'lodash'
-const { Op, where, col } = require('sequelize')
+const { Op, where, col, literal } = require('sequelize')
+import { normalizeQuery, escapeLike, LIKE_ESCAPE_CHAR } from 'src/shared/utils/search-query'
 
 const Post = models.posts
 const User = models.users
@@ -629,7 +630,17 @@ exports.updateGeo = function *(hid, geo) {
 }
 
 /* eslint-disable camelcase */
+// 公開搜尋（/api/v1/searches?scope=post、/search?q=）：標題、內文、地點、主辦教會名稱 LIKE 比對（2026-12-25）
+// - 關鍵字先 normalizeQuery（去頭尾空白、非字串當空、最長 100 字）；空字串直接回 []，不再用 %% 列出全部
+// - 使用者輸入的 % _ ! 先跳脫，再用 ESCAPE '!'，當一般字元比對
+// - 值一律走 sequelize.escape 參數化成字串常值，不拼接原字串
 exports.search = function* (pattern, status, offset = 0, limit = 20) {
+  const q = normalizeQuery(pattern)
+  if (!q) return []
+  const sequelize = models.sequelize
+  const like = literal(
+    sequelize.escape('%' + escapeLike(q) + '%') + " ESCAPE '" + LIKE_ESCAPE_CHAR + "'")
+  const match = (field) => where(col('posts.' + field), Op.like, like)
   return yield Post.findAll({
     offset,
     limit,
@@ -658,16 +669,10 @@ exports.search = function* (pattern, status, offset = 0, limit = 20) {
     where: {
       status,
       [Op.or]: [
-        {
-          title: {
-            [Op.like]: `%${pattern}%`
-          }
-        },
-        {
-          content: {
-            [Op.like]: `%${pattern}%`
-          }
-        }
+        match('title'),
+        match('content'),
+        match('place'),
+        match('ocname')
       ]
     },
     raw: true

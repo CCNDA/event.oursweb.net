@@ -4,6 +4,7 @@ import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import * as AuthActions from 'shared/actions/AuthActions'
 import * as SearchActions from 'shared/actions/SearchActions'
+import connectI18n from 'shared/components/addon/connect-i18n'
 
 class HeaderHandler extends Component {
 
@@ -30,4 +31,4 @@ class HeaderHandler extends Component {
 export default connect(state => ({
   auth: state.auth,
   search: state.search
-}))(HeaderHandler)
+}))(connectI18n()(HeaderHandler))

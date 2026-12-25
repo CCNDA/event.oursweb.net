@@ -7,6 +7,7 @@ import RightSidebar from './RightSidebar'
 import NearbyList from './NearbyList'
 import classNames from 'classnames'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
+import { normalizeQuery } from 'shared/utils/search-query'
 
 export default class Header extends Component {
 
@@ -15,11 +16,16 @@ export default class Header extends Component {
     searchPost: PropTypes.func.isRequired,
     sync: PropTypes.func.isRequired,
     auth: PropTypes.object.isRequired,
-    search: PropTypes.object.isRequired
+    search: PropTypes.object.isRequired,
+    _T: PropTypes.func
   }
 
   static contextTypes = {
     history: PropTypes.object.isRequired
+  }
+
+  static defaultProps = {
+    _T: (key) => key
   }
 
   constructor (props) {
@@ -32,10 +38,8 @@ export default class Header extends Component {
   }
 
   componentWillUnmount () {
-    if (this.op) {
-      clearTimeout(this.releaseTimeout)
-      clearTimeout(this.searchboxTimeout)
-    }
+    clearTimeout(this.releaseTimeout)
+    clearTimeout(this.searchboxTimeout)
   }
 
   closeMenu = () => {
@@ -50,38 +54,30 @@ export default class Header extends Component {
     this.setState({ userInput: event.target.value })
   }
 
-  handleFocus = () => {
-    this.setState({ userInput: '' })
-  }
-
+  // 手機版：輸入框失焦後收起。延遲一下再收，不然點放大鏡時輸入框先失焦、
+  // 按鈕先被藏起來，點擊就落空（原本「按放大鏡沒反應」的原因之一）
   handleBlur = () => {
-    this.setState({ hideSearchBox: true })
+    clearTimeout(this.releaseTimeout)
+    this.releaseTimeout = setTimeout(() => this.setState({ hideSearchBox: true }), 300)
   }
 
-  doSubmit = (event) => {
-    let pattern = this.state.userInput
-    if (!pattern) return
-
-    pattern = tongwenAutoStr(pattern, 'zh-hant-tw')
-
+  // 送出（Enter 或放大鏡按鈕都走表單 submit）：到 /search?q=關鍵字，由搜尋頁照網址搜尋。
+  // 沒填關鍵字就開搜尋頁（頁上有輸入框），不再什麼都不做
+  doSubmit = () => {
+    const q = normalizeQuery(tongwenAutoStr(this.state.userInput || '', 'zh-hant-tw'))
     if (process.env.BROWSER) {
-      event.target.blur()
-      this.props.searchPost(pattern, 0, 20, true)
-      this.releaseTimeout =
-        setTimeout(() => this.context.history.replaceState({}, '/search'), 500)
+      // 桌機、手機兩列各有一份搜尋框，ref 只會指到其中一個 → 直接讓目前焦點失焦
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
+      this.context.history.pushState(null, '/search', q ? { q } : {})
     }
   }
 
-  handleSubmit = (event) => {
-    if (event.which === 13) {
-      event.preventDefault()
-      this.doSubmit(event)
-    }
-  }
-
+  // 有 JS 時攔下來走前端路由；沒 JS 時表單照一般 GET /search?q= 送出
   handleSearchSubmit = (event) => {
-    event.preventDefault()
-    this.doSubmit(event)
+    if (process.env.BROWSER) {
+      event.preventDefault()
+      this.doSubmit()
+    }
   }
 
   handleSearchBox = (event) => {
@@ -101,7 +97,7 @@ export default class Header extends Component {
   }
 
   render () {
-    const { dispatch, auth } = this.props
+    const { dispatch, auth, _T } = this.props
 
     const Translate = require('react-translate-component')
 
@@ -138,27 +134,33 @@ export default class Header extends Component {
       )
     }
 
+    // 頂端搜尋框：白底深字（對比足夠）＋放大鏡按鈕（type=submit），Enter 與按鈕都送出表單
     const SearchBox = (
       <form
-        className="item"
-        action=""
-        method="post"
+        className="item header-search"
+        role="search"
+        action="/search"
+        method="get"
         onSubmit={this.handleSearchSubmit}>
-        <div className="ui inverted transparent icon input">
+        <div className="ui input header-search-input">
           <input
             type="search"
+            name="q"
             ref="search"
+            aria-label={_T('search.label')}
+            placeholder={_T('search_input.placeholder')}
+            maxLength={100}
+            autoComplete="off"
             onChange={this.handleChange}
-            onFocus={this.handleFocus}
             onBlur={this.handleBlur}
-            onKeyDown={this.handleSubmit}
             value={this.state.userInput}
           />
-          <i
-            onClick={this.handleSearchSubmit}
-            className="search inverted link icon">
-          </i>
-          <input type="submit" className="hide-submit" />
+          <button
+            type="submit"
+            className="header-search-button"
+            aria-label={_T('search.submit')}>
+            <i className="search icon" aria-hidden="true"></i>
+          </button>
         </div>
       </form>
     )
@@ -219,6 +221,12 @@ export default class Header extends Component {
             <Sidebar isOpen={this.state.isOpen} isMenuOpen={this.isMenuOpen}>
               <Link to="/home" className="link item">
                 <Translate content="header.home" onClick={this.closeMenu} />
+              </Link>
+              <Link to="/w/cal" className="link item" onClick={this.closeMenu}>
+                <Translate content="header.calendar" />
+              </Link>
+              <Link to="/search" className="link item" onClick={this.closeMenu}>
+                <Translate content="header.search_page" />
               </Link>
               <Link to="/post" className="link item" onClick={this.closeMenu}>
                 <Translate content="header.post" />

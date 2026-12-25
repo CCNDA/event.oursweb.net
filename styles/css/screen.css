@@ -722,6 +722,96 @@ ul.fileList li>div:hover {
   }
 }
 
+/* 頂端搜尋框（2026-12-25）：原本 inverted transparent 無框無提示字，在深色頂欄上看不見。
+   白底深字（字 17:1、提示字 #595959 7:1，白框對頂欄 rgba(1,1,1,.72) 疊白底約 9:1），
+   右側放大鏡是真的 submit 按鈕 */
+.header-search-input {
+  display: inline-flex !important;
+  align-items: stretch;
+}
+
+.ui.menu .header-search-input > input[type="search"],
+.header-search-input > input[type="search"] {
+  width: 16em;
+  background: #fff !important;
+  color: #1b1c1d !important;
+  border: 1px solid #fff !important;
+  border-radius: 4px 0 0 4px !important;
+  padding: 0.45em 0.8em !important;
+  -webkit-appearance: none;
+}
+
+.header-search-input > input::placeholder {
+  color: #595959 !important;
+  opacity: 1;
+}
+
+.header-search-input > input::-webkit-input-placeholder {
+  color: #595959 !important;
+}
+
+.header-search-input > input:-ms-input-placeholder {
+  color: #595959 !important;
+}
+
+.header-search-button {
+  cursor: pointer;
+  background: #fff;
+  color: #333;
+  border: 1px solid #fff;
+  border-left: 1px solid #ccc;
+  border-radius: 0 4px 4px 0;
+  padding: 0 0.7em;
+  margin: 0;
+  font-size: 1em;
+  line-height: 1;
+  i.icon {
+    margin: 0;
+  }
+}
+
+.header-search-button:hover {
+  background: #f3f3f3;
+}
+
+.header-search-input > input:focus,
+.header-search-button:focus {
+  outline: 2px solid gold !important;
+  outline-offset: 1px;
+}
+
+@media only screen and (max-width: 767px) {
+  .ui.menu .header-search-input > input[type="search"],
+  .header-search-input > input[type="search"] {
+    width: 11em;
+  }
+}
+
+/* 搜尋頁的輸入框與按鈕：Semantic 的橘色 #F2711C 配白字只有 2.9:1，按鈕改深一階 #C2410C（5.2:1） */
+.search-page-form {
+  margin: 1em 0;
+}
+
+.search-page-form .ui.orange.button {
+  background-color: #c2410c;
+  color: #fff;
+}
+
+.search-page-form .ui.orange.button:hover,
+.search-page-form .ui.orange.button:focus {
+  background-color: #9a3412;
+}
+
+.search-page-form input[type="search"]::placeholder {
+  color: #595959;
+  opacity: 1;
+}
+
+.search-empty,
+.search-prompt {
+  color: #333;
+}
+
 .bm-cross {
   background: gold;
 }
