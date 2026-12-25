@@ -1,4 +1,5 @@
 import React, { Component, PropTypes } from 'react'
+import { Link } from 'react-router'
 import { isEmpty } from 'lodash'
 import Cards from 'shared/components/wall/PostCards'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
@@ -7,49 +8,118 @@ export default class Search extends Component {
 
   static propTypes = {
     loadFunc: PropTypes.func.isRequired,
+    onSearch: PropTypes.func,
+    query: PropTypes.string,
     search: PropTypes.object.isRequired,
-    defaultLocale: PropTypes.string.isRequired
+    defaultLocale: PropTypes.string.isRequired,
+    _T: PropTypes.func.isRequired
+  }
+
+  static defaultProps = {
+    query: ''
   }
 
   constructor (props) {
     super(props)
+    this.state = { userInput: props.query || '' }
+  }
+
+  componentWillReceiveProps (nextProps) {
+    if (nextProps.query !== this.props.query) {
+      this.setState({ userInput: nextProps.query || '' })
+    }
+  }
+
+  handleChange = (event) => {
+    this.setState({ userInput: event.target.value })
+  }
+
+  // 沒有 JS（或 JS 還沒載入）時表單照一般 GET /search?q= 送出；有 JS 時改走前端路由
+  handleSubmit = (event) => {
+    if (process.env.BROWSER && this.props.onSearch) {
+      event.preventDefault()
+      this.props.onSearch(this.state.userInput)
+    }
   }
 
   render () {
     const Translate = require('react-translate-component')
-    const { search, loadFunc } = this.props
+    const { search, loadFunc, query, _T } = this.props
     const loading = !!search.isFetching
+    // store 裡的結果是這個關鍵字的才顯示（附近頁也用 search store，pattern 會是座標物件）
+    const isCurrent = !!query && search.pattern === query
+    const data = isCurrent && Array.isArray(search.data) ? search.data : []
 
     return (
       <main className="ui has-header grid centered container">
         <div className="sixteen wide tablet twelve wide computer column">
           <div className="row">
-            {search.pattern
+            <form
+              className="ui form search-page-form"
+              role="search"
+              action="/search"
+              method="get"
+              onSubmit={this.handleSubmit}>
+              <div className="ui fluid action input">
+                <input
+                  type="search"
+                  name="q"
+                  id="search-page-input"
+                  aria-label={_T('search.label')}
+                  placeholder={_T('search_input.placeholder')}
+                  maxLength={100}
+                  autoComplete="off"
+                  value={this.state.userInput}
+                  onChange={this.handleChange}
+                />
+                <button
+                  type="submit"
+                  className="ui orange icon button"
+                  aria-label={_T('search.submit')}>
+                  <i className="search icon" aria-hidden="true"></i>
+                </button>
+              </div>
+            </form>
+          </div>
+          <div className="row">
+            {query
               && (<h4>
                 <Translate
                   content="search.title"
-                  keyword={tongwenAutoStr(search.pattern, this.props.defaultLocale)}/>
+                  keyword={tongwenAutoStr(query, this.props.defaultLocale)}/>
               </h4>)}
           </div>
           <div className="row">
-            <Cards
-              posts={search.data}
-              loadFunc={loadFunc}
-              hasMore={search.hasMore}
-              isFetching={loading}
-              diff={118}
-              defaultLocale={this.props.defaultLocale}
-            />
-            {loading && isEmpty(search.data) && (
+            {!query && (
+              <div className="ui segment basic center aligned search-prompt">
+                <Translate content="search.prompt" />
+              </div>
+            )}
+            {isCurrent && !isEmpty(data) && (
+              <Cards
+                posts={data}
+                loadFunc={loadFunc}
+                hasMore={!!search.hasMore}
+                isFetching={loading}
+                diff={118}
+                defaultLocale={this.props.defaultLocale}
+              />
+            )}
+            {!!query && loading && isEmpty(data) && (
               <div className="ui segment basic has-header">
                 <div className="ui active inverted dimmer">
                   <div className="ui text loader"></div>
                 </div>
               </div>
             )}
-            {!loading && isEmpty(search.data) && (
-              <div className="ui segment basic center aligned">
-                <Translate content="search.nodata" />
+            {!!query && !loading && isEmpty(data) && (
+              <div className="ui segment basic center aligned search-empty">
+                <p><Translate content="search.empty" /></p>
+                <p>
+                  <Link to="/home"><Translate content="search.back" /></Link>
+                  {'　'}
+                  <Link to="/w/cal"><Translate content="search.cal" /></Link>
+                </p>
               </div>
             )}
           </div>

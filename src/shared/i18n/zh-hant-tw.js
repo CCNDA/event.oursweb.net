@@ -44,10 +44,12 @@ module.exports = {
     password: '密碼',
     search: '搜尋⋯',
     nearby: '附近',
-    twblogin: '透過台灣聖經網登入'
+    twblogin: '透過台灣聖經網登入',
+    calendar: '活動月曆',
+    search_page: '搜尋'
   },
   search_input: {
-    placeholder: '搜尋...',
+    placeholder: '搜尋活動、教會、地點',
     tooltip: '隨意輸入 :)'
   },
   home: {
@@ -174,7 +176,13 @@ module.exports = {
   search: {
     loading: '載入中...',
     nodata: '查無資料',
-    title: '「%(keyword)s」的搜尋結果：'
+    title: '「%(keyword)s」的搜尋結果：',
+    empty: '找不到符合的活動',
+    back: '回首頁',
+    cal: '看活動月曆',
+    prompt: '輸入關鍵字，搜尋活動名稱、內容、地點或主辦教會',
+    label: '搜尋活動',
+    submit: '搜尋'
   },
   news: {
     header: '最新公告',

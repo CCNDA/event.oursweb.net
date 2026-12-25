@@ -44,10 +44,12 @@ module.exports = {
     password: 'Password',
     search: 'Search...',
     nearby: 'Nearby',
-    twblogin: 'Sign in with TaiwanBible'
+    twblogin: 'Sign in with TaiwanBible',
+    calendar: 'Calendar',
+    search_page: 'Search'
   },
   search_input: {
-    placeholder: 'Search...',
+    placeholder: 'Search events, churches, places',
     tooltip: 'Enter a search term'
   },
   home: {
@@ -174,7 +176,13 @@ module.exports = {
   search: {
     loading: 'Loading...',
     nodata: 'No data',
-    title: 'The result of "%(keyword)s" :'
+    title: 'The result of "%(keyword)s" :',
+    empty: 'No matching events found',
+    back: 'Back to home',
+    cal: 'Browse the calendar',
+    prompt: 'Enter a keyword to search event titles, content, places or hosting churches',
+    label: 'Search events',
+    submit: 'Search'
   },
   news: {
     header: 'News',

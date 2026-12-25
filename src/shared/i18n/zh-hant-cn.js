@@ -44,10 +44,12 @@ module.exports = {
     password: '密码',
     search: '搜寻⋯',
     nearby: '附近',
-    twblogin: '透过 TaiwanBible 登入'
+    twblogin: '透过 TaiwanBible 登入',
+    calendar: '活动月历',
+    search_page: '搜寻'
   },
   search_input: {
-    placeholder: '搜寻...',
+    placeholder: '搜寻活动、教会、地点',
     tooltip: '随意输入 :)'
   },
   home: {
@@ -174,7 +176,13 @@ module.exports = {
   search: {
     loading: '载入中...',
     nodata: '查无资料',
-    title: '“%(keyword)s”的搜寻结果：'
+    title: '“%(keyword)s”的搜寻结果：',
+    empty: '找不到符合的活动',
+    back: '回首页',
+    cal: '看活动月历',
+    prompt: '输入关键字，搜寻活动名称、内容、地点或主办教会',
+    label: '搜寻活动',
+    submit: '搜寻'
   },
   news: {
     header: '最新公告',
