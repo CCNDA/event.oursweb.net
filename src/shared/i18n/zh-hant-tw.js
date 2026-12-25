@@ -1,5 +1,12 @@
 /* eslint-disable max-len */
 module.exports = {
+  // B4：列表、月曆頁的 H1 與分享描述
+  page_head: {
+    wall_h1: '近期活動',
+    cal_h1: '活動月曆',
+    wall_desc: '各教會近期的基督教活動、聚會與課程。',
+    cal_desc: '用月曆查看各教會的活動、聚會與課程。'
+  },
   http: {
     'error': {
       '401': {

@@ -238,7 +238,13 @@ export function siteJsonLd () {
         alternateName: '活動訊息佈告',
         description: SITE_DESCRIPTION,
         inLanguage: 'zh-Hant',
-        publisher: { '@id': SITE_BASE + '/#organization' }
+        publisher: { '@id': SITE_BASE + '/#organization' },
+        // B4（小薇 12/23 工單）：站內搜尋；/search?q=… 會直接帶出結果（SearchHandler）
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: { '@type': 'EntryPoint', urlTemplate: SITE_BASE + '/search?q={search_term_string}' },
+          'query-input': 'required name=search_term_string'
+        }
       },
       {
         '@type': 'Organization',
@@ -380,6 +386,11 @@ export function pageSeo (pathname, state, opts) {
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
   const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
+  // B4（小布 12/24 審查建議）：站內搜尋結果頁（/search 有帶關鍵字）不收錄、連結照跟；/search 本身照舊
+  const searchPattern = state && state.search && state.search.pattern
+  if (/^\/search\/?$/.test(pathname || '') && typeof searchPattern === 'string' && searchPattern.trim()) {
+    out.robots = 'noindex, follow'
+  }
   if (c && propName(c[1]) && Number(c[1]) > 0) {
     out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
     return out

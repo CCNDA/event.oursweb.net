@@ -10,6 +10,7 @@ import { PostPropArray } from 'shared/utils/forms'
 import { at } from 'lodash'
 import { originLocaleName } from 'shared/utils/locale-utils'
 import connectI18n from 'shared/components/addon/connect-i18n'
+import { SR_ONLY, pageOgMeta } from 'shared/utils/page-head'
 
 class WallHandler extends Component {
 
@@ -62,9 +63,12 @@ class WallHandler extends Component {
       ? this.getCardProp(cprop) + this._T('title.wall_cprop')
       : _T('title.wall')
 
+    // B4：這頁唯一的 H1（畫面上原本只有 h2 卡片標題）＋分享預覽的圖與描述
+    const host = process.env.BROWSER ? window.location.host : this.context.store.host
     return (
       <div>
-        <Helmet title={`${title} | ${defaultTitle}`} />
+        <Helmet title={`${title} | ${defaultTitle}`} meta={pageOgMeta(host, _T('page_head.wall_desc'))} />
+        <h1 style={SR_ONLY}>{cprop > 0 ? title : _T('page_head.wall_h1')}</h1>
         <Wall
           {...this.props}
           loadFunc={this.loadFunc} />
