@@ -158,6 +158,22 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     expect(res.text).to.contain(`<link rel="canonical" href="${SITE_BASE}/w/${hid}" />`)
   })
 
+  it('沒有名錄 cid、主辦單位就是會員資料的機構 → JSON-LD organizer.url 是會員資料的機構網址；Place 帶 address、講員出 performer（GSC 12/25）', function *() {
+    const p = yield* post({ cid: null, content: '時間：19:30－21:00<br>講員：王大明牧師' })
+    // usersInfo.uid 在舊 schema 同時是 users 與 posts 的外鍵（models/userInfo.js 的 belongsTo posts），
+    // SQLite 會檢查，所以先建活動、而且這裡 owner.id 與 p.id 都是剛清空後的 1
+    expect(p.id).to.equal(owner.id)
+    yield models.usersInfo.create({ uid: owner.id, ocname: '靈糧國度領袖學院藝術媒體學院', url: 'https://church.example.org/' })
+    const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
+    expect(res.status).to.equal(200)
+    const ld = eventLd(res.text)
+    expect(ld.organizer).to.deep.equal({
+      '@type': 'Organization', name: '靈糧國度領袖學院藝術媒體學院', url: 'https://church.example.org/'
+    })
+    expect(ld.location.address).to.deep.equal({ '@type': 'PostalAddress', streetAddress: '靈糧堂' })
+    expect(ld.performer).to.deep.equal({ '@type': 'Person', name: '王大明牧師' })
+  })
+
   it('不存在的 hid、不是合法 hid（/w/ZZZZZZZZ、/w/abc）→ 404、找不到標題、noindex、沒有 canonical、沒有 undefined', function *() {
     yield* post({})
     const urls = ['/w/' + hashids.encode(99999), '/w/ZZZZZZZZ', '/w/abc']

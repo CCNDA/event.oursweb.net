@@ -117,9 +117,13 @@ describe('SEO：活動 JSON-LD', function () {
     expect(seo.jsonLd).to.equal(null)
     expect(seo.breadcrumbLd).to.be.a('string')
   })
-  it('只有地點名稱沒有地址 → Place 不帶空的 address；座標缺一個不放 geo', function () {
+  it('只有地點名稱沒有地址 → Place 照樣帶 address（streetAddress 用地點名稱，GSC「address 欄位未填」）；座標缺一個不放 geo', function () {
     const ld = eventJsonLd(Object.assign({}, POST, { address: null, city: null, zipcode: null, country: null, lat: null }))
-    expect(ld.location).to.deep.equal({ '@type': 'Place', name: '台北靈糧堂' })
+    expect(ld.location).to.deep.equal({
+      '@type': 'Place',
+      name: '台北靈糧堂',
+      address: { '@type': 'PostalAddress', streetAddress: '台北靈糧堂' }
+    })
   })
   it('缺 title、缺或錯的 startDate → null（不輸出半套）', function () {
     expect(eventJsonLd(Object.assign({}, POST, { title: '' }))).to.equal(null)
@@ -132,6 +136,107 @@ describe('SEO：活動 JSON-LD', function () {
     expect(s).to.not.match(/<\/script/i)
     expect(s).to.not.contain('\u2028')
     expect(JSON.parse(s).name).to.equal('</script><script>alert(1)</script>\u2028')
+  })
+})
+
+// GSC 12/25 活動結構化資料報告（Asana 1221706215057959、1221785945751240）：
+// location 缺 address、缺 offers、缺 performer、organizer 缺 url → 讀得出就補，讀不出就整個欄位不出（不出空值）
+function emptyPaths (obj, at) {
+  const out = []
+  Object.keys(obj).forEach((k) => {
+    const v = obj[k]
+    const p = (at ? at + '.' : '') + k
+    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) out.push(p)
+    else if (typeof v === 'object') out.push.apply(out, emptyPaths(v, p))
+  })
+  return out
+}
+
+describe('SEO：活動 JSON-LD 補 GSC 欄位（address／offers／performer／organizer.url）', function () {
+  it('有地址：Place.address 是 PostalAddress（streetAddress、addressLocality、addressCountry）', function () {
+    const ld = eventJsonLd(POST)
+    expect(ld.location['@type']).to.equal('Place')
+    expect(ld.location.address).to.include({
+      '@type': 'PostalAddress',
+      streetAddress: '台北市大安區和平東路二段 24 號',
+      addressLocality: '台北市',
+      addressCountry: 'TW'
+    })
+  })
+  it('只有地址欄、沒有地點名稱 → Place.name 與 streetAddress 都用地址', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { place: '  ' }))
+    expect(ld.location.name).to.equal('台北市大安區和平東路二段 24 號')
+    expect(ld.location.address.streetAddress).to.equal('台北市大安區和平東路二段 24 號')
+  })
+  it('線上活動：沒有地點、有活動連結 → VirtualLocation（url）＋ OnlineEventAttendanceMode，不出 PostalAddress', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { place: null, address: null, url: ' https://zoom.us/j/123 ' }))
+    expect(ld.location).to.deep.equal({ '@type': 'VirtualLocation', url: 'https://zoom.us/j/123' })
+    expect(ld.eventAttendanceMode).to.equal('https://schema.org/OnlineEventAttendanceMode')
+  })
+  it('地點欄寫「線上」「Zoom」又沒有地址 → 也是 VirtualLocation，不出 name 是「線上」的 Place', function () {
+    ;['線上', '線上（Zoom）', 'Zoom 視訊', 'Google Meet', 'online'].forEach((place) => {
+      const ld = eventJsonLd(Object.assign({}, POST, { place, address: '' }))
+      expect(ld.location, place).to.deep.equal({ '@type': 'VirtualLocation', url: 'https://example.org/x' })
+      expect(ld.eventAttendanceMode, place).to.equal('https://schema.org/OnlineEventAttendanceMode')
+    })
+  })
+  it('地點寫「線上」、沒有活動連結 → 用內文的報名網址；連報名網址也沒有 → 不出活動 JSON-LD（不出假地址）', function () {
+    const withReg = eventJsonLd(Object.assign({}, POST, { place: '線上', address: '', url: '', content: '報名：https://forms.gle/abc' }))
+    expect(withReg.location).to.deep.equal({ '@type': 'VirtualLocation', url: 'https://forms.gle/abc' })
+    expect(eventJsonLd(Object.assign({}, POST, { place: '線上', address: '', url: '' }))).to.equal(null)
+  })
+  it('地點欄寫「線上」但有填地址 → 照實體 Place（地址優先）', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { place: '線上直播＋現場' }))
+    expect(ld.location['@type']).to.equal('Place')
+    expect(ld.location.address.streetAddress).to.equal('台北市大安區和平東路二段 24 號')
+  })
+  it('免費活動 → offers price "0"＋幣別；國家不在台港澳星馬美也照國家給幣別（加拿大 → CAD）', function () {
+    const tw = eventJsonLd(Object.assign({}, POST, { content: '費用：免費' }))
+    expect(tw.offers).to.include({ '@type': 'Offer', price: '0', priceCurrency: 'TWD' })
+    const ca = eventJsonLd(Object.assign({}, POST, { country: '加拿大', content: '費用：免費' }))
+    expect(ca.offers).to.include({ price: '0', priceCurrency: 'CAD' })
+  })
+  it('免費但看不出國家（幣別不明）→ 不出 offers（不出只有 price 的半套）', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { country: '', content: '費用：免費' }))
+    expect(ld).to.not.have.property('offers')
+  })
+  it('講員：內文「講員：」讀得出名字 → performer 是 Person；多位 → 陣列；括號裡的頭銜拿掉', function () {
+    const one = eventJsonLd(Object.assign({}, POST, { content: '【講員】胡其瑞教授（政治大學宗教研究所博士）' }))
+    expect(one.performer).to.deep.equal({ '@type': 'Person', name: '胡其瑞教授' })
+    // 行首是膚色＋ZWJ 組合 emoji（真資料 Bdg4Dh5e 的寫法）
+    const two = eventJsonLd(Object.assign({}, POST, { content: '\u{1F468}\u{1F3FB}‍\u{1F4BC} 講師：王大明牧師、李小華傳道' }))
+    expect(two.performer).to.deep.equal([{ '@type': 'Person', name: '王大明牧師' }, { '@type': 'Person', name: '李小華傳道' }])
+  })
+  it('講員看不準（待定、整句話、同一行接別的欄位、只有標籤）→ 不出 performer', function () {
+    ;['講員：待定', '講員：另行公布', '講員：王牧師將分享他的見證。', '講員：王牧師 主題：愛', '講師：', '講師費：500元'].forEach((content) => {
+      expect(eventJsonLd(Object.assign({}, POST, { content })), content).to.not.have.property('performer')
+    })
+  })
+  it('organizer.url：有名錄 cid → 本站教會頁；沒有 cid、主辦單位就是會員資料的機構 → 會員資料的機構網址', function () {
+    const withCid = eventJsonLd(Object.assign({}, POST, { cid: 829244, 'user.usersInfo.ocname': '某某教會', 'user.usersInfo.url': 'https://a.example/' }))
+    expect(withCid.organizer.url).to.equal(SITE_BASE + '/c/829244')   // cid 優先
+    const member = eventJsonLd(Object.assign({}, POST, { 'user.usersInfo.ocname': '某某教會', 'user.usersInfo.url': ' https://church.example/ ' }))
+    expect(member.organizer).to.deep.equal({ '@type': 'Organization', name: '某某教會', url: 'https://church.example/' })
+    const fromMember = eventJsonLd(Object.assign({}, POST, { ocname: null, 'user.usersInfo.ocname': '會員教會', 'user.usersInfo.url': 'http://m.example' }))
+    expect(fromMember.organizer).to.deep.equal({ '@type': 'Organization', name: '會員教會', url: 'http://m.example' })
+  })
+  it('organizer.url：主辦單位不是會員資料那個機構、網址不是 http(s) → 不出 url', function () {
+    const other = eventJsonLd(Object.assign({}, POST, { 'user.usersInfo.ocname': '別的教會', 'user.usersInfo.url': 'https://other.example/' }))
+    expect(other.organizer).to.deep.equal({ '@type': 'Organization', name: '某某教會' })
+    const bad = eventJsonLd(Object.assign({}, POST, { 'user.usersInfo.ocname': '某某教會', 'user.usersInfo.url': 'javascript:alert(1)' }))
+    expect(bad.organizer).to.not.have.property('url')
+    const www = eventJsonLd(Object.assign({}, POST, { 'user.usersInfo.ocname': '某某教會', 'user.usersInfo.url': 'www.church.example' }))
+    expect(www.organizer).to.not.have.property('url')
+  })
+  it('讀不到資料：沒有費用、講員、機構網址 → offers／performer／organizer.url 整個不出，全樹沒有 null／空字串／空陣列', function () {
+    const ld = eventJsonLd(Object.assign({}, POST, { content: '歡迎參加', zipcode: '', 'user.usersInfo.url': '' }))
+    expect(ld).to.not.have.property('offers')
+    expect(ld).to.not.have.property('performer')
+    expect(ld.organizer).to.not.have.property('url')
+    expect(ld.location.address).to.not.have.property('postalCode')
+    expect(emptyPaths(ld)).to.deep.equal([])
+    const full = eventJsonLd(Object.assign({}, POST, { content: '費用：免費<br>講員：王大明牧師', cid: 1 }))
+    expect(emptyPaths(full)).to.deep.equal([])
   })
 })
 
