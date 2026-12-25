@@ -352,6 +352,8 @@ module.exports = {
     share_twitter: 'Share on Twitter',
     ccnda_link: 'CCNDA website (opens in a new window)',
     event_image: 'Event image %(n)s (open larger)',
+    attachment_ext: 'Attachment %(n)s (%(ext)s)',
+    attachment: 'Attachment %(n)s',
     route_transit: 'Transit directions',
     route_walking: 'Walking directions',
     route_driving: 'Driving directions',

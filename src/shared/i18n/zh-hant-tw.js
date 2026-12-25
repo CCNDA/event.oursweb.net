@@ -352,6 +352,8 @@ module.exports = {
     share_twitter: '分享到 Twitter',
     ccnda_link: '中華基督教網路發展協會網站（另開新視窗）',
     event_image: '活動圖片 %(n)s（點開放大）',
+    attachment_ext: '附件 %(n)s（%(ext)s）',
+    attachment: '附件 %(n)s',
     route_transit: '大眾運輸路線',
     route_walking: '步行路線',
     route_driving: '開車路線',

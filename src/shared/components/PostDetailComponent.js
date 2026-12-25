@@ -3,13 +3,13 @@ import { a11yText } from 'shared/utils/a11y-text'
 import GMap from 'shared/components/addon/maps/gmap'
 import { isEmpty } from 'lodash'
 import moment from 'moment'
-import { getFileName, getFileExt, checkImageFile } from 'shared/utils/file-utils'
+import { getFileExt, checkImageFile, attachmentLabel } from 'shared/utils/file-utils'
 import classNames from 'classnames'
 import { PostPropArray } from 'shared/utils/forms'
 import { at } from 'lodash'
 import { Link } from 'react-router'
 import { originLocaleName, fixLocaleName } from 'shared/utils/locale-utils'
-import Linkify from 'react-linkify'
+import { renderLinkified } from 'shared/utils/linkify-utils'
 import ADContent from './ADContent'
 import EventFacts from './EventFactsComponent'
 import Carousel from 'nuka-carousel'
@@ -70,9 +70,6 @@ export default class Post extends Component {
 
   parseContent (content) {
     const ent = require('ent')
-    const linkProps = {
-      'target': '_blank'
-    }
     if (content) {
       return (
         content.replace(/^\"|\"$/g, '').split('\n').map((t, i) => {
@@ -90,7 +87,7 @@ export default class Post extends Component {
               </p>
             )
           }
-          return <p key={i}><Linkify properties={linkProps}>{text}</Linkify></p>
+          return <p key={i}>{renderLinkified(text, 'p' + i + '-')}</p>
         })
       )
     }
@@ -409,7 +406,7 @@ export default class Post extends Component {
                                   href={'/uploads/' + file}>
                                   <div >
                                     <div className="fileName">
-                                      { getFileName(file) }
+                                      { attachmentLabel(file, i, (key, opts) => a11yText(this.context, key, opts)) }
                                     </div>
                                 </div>
                                 </a>

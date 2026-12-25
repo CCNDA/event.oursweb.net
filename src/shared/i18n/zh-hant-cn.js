@@ -352,6 +352,8 @@ module.exports = {
     share_twitter: '分享到 Twitter',
     ccnda_link: '中华基督教网路发展协会网站（另开新窗口）',
     event_image: '活动图片 %(n)s（点开放大）',
+    attachment_ext: '附件 %(n)s（%(ext)s）',
+    attachment: '附件 %(n)s',
     route_transit: '公共交通路线',
     route_walking: '步行路线',
     route_driving: '开车路线',
