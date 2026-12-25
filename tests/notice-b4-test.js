@@ -42,6 +42,29 @@ describe('B4：pageSeo 一般頁的 og 預設值', function () {
       expect(seo.ogImage, u).to.equal(null)
     }
   })
+  it('/home/（尾斜線）也交給 Helmet 出 og:image', function () {
+    const seo = pageSeo('/home/', { post: { detail: {}, detailStatus: null } })
+    expect(seo.ogImage).to.equal(null)
+    expect(seo.ogDescription).to.equal(SITE_DESCRIPTION)
+  })
+  it('讀不到的活動頁（404／503）不出 og 預設值', function () {
+    for (const st of [404, 503]) {
+      const seo = pageSeo('/w/' + hashids.encode(999999), { post: { detail: {}, detailStatus: st } })
+      expect(seo.status, String(st)).to.equal(st)
+      expect(seo.ogDescription, String(st)).to.equal(null)
+      expect(seo.ogImage, String(st)).to.equal(null)
+    }
+  })
+  it('活動內文去標籤後是空的 → 保留站台 og:description', function () {
+    for (const content of ['', '【時間】', '<p></p>']) {
+      const detail = { id: 'abc', title: 't', content }
+      const seo = pageSeo('/w/abc', { post: { detail, detailStatus: 200 } })
+      expect(seo.ogDescription, JSON.stringify(content)).to.equal(SITE_DESCRIPTION)
+      expect(seo.ogImage).to.equal(null)
+    }
+    const seo = pageSeo('/w/abc', { post: { detail: { id: 'abc', title: 't', content: '聚會說明' }, detailStatus: 200 } })
+    expect(seo.ogDescription).to.equal(null)
+  })
   it('404 頁不出 og 預設值', function () {
     const seo = pageSeo('/e/', {}, { routeNotFound: true })
     expect(seo.ogDescription).to.equal(null)
@@ -108,6 +131,32 @@ describe('B4：整頁（真的 API＋appView）', function () {
     const res = yield call(supertest(server).get('/'))
     expect(res.status).to.equal(200)
     expect(count(res.text, OG_DESC)).to.equal(1)
+    expect(count(res.text, OG_IMAGE)).to.equal(1)
+  })
+
+  it('/home/：og:image 只有一個', function *() {
+    const res = yield call(supertest(server).get('/home/'))
+    expect(res.status).to.equal(200)
+    expect(count(res.text, OG_IMAGE)).to.equal(1)
+  })
+
+  it('不存在的活動頁：404，og:image 只有一個、沒有站台 og:description', function *() {
+    const res = yield call(supertest(server).get('/w/' + hashids.encode(999999)))
+    expect(res.status).to.equal(404)
+    expect(count(res.text, OG_IMAGE)).to.equal(1)
+    expect(count(res.text, OG_DESC)).to.equal(0)
+  })
+
+  it('內文是空的活動頁：og:description 剛好一個（站台說明）', function *() {
+    const p = yield models.posts.create({
+      uid: owner.id, status: 0, title: '只有標籤', content: '【時間】',
+      startDate: new Date('2027-01-09T16:00:00Z'), endDate: new Date('2027-01-09T16:00:00Z'),
+      place: '靈糧堂', cid: 829244
+    })
+    const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
+    expect(res.status).to.equal(200)
+    expect(count(res.text, OG_DESC)).to.equal(1)
+    expect(res.text).to.contain('<meta property="og:description" content="' + SITE_DESCRIPTION + '" />')
     expect(count(res.text, OG_IMAGE)).to.equal(1)
   })
 

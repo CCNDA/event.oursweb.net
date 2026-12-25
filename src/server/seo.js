@@ -3,6 +3,7 @@
 import hashids from 'src/shared/utils/hashids-plus'
 import { eventFacts, taipeiDate, parseDate, PROP_KEYS } from 'src/shared/utils/event-facts'
 import zhHant from 'src/shared/i18n/zh-hant-tw'
+import { ogDescription } from 'src/shared/utils/og-utils'
 
 // 主站網址：canonical 與 sitemap 一律用這個（events.zh.church 的 robots.txt 也指向這裡的 sitemap）
 export const SITE_BASE = 'https://event.oursweb.net'
@@ -380,7 +381,8 @@ export function pageSeo (pathname, state, opts) {
   }
   // B4：一般頁（列表、月曆、分類…）也要有 og:description、og:image，分享預覽才不會空白
   out.ogDescription = SITE_DESCRIPTION
-  out.ogImage = (pathname === '/' || pathname === '/home') ? null : SITE_BASE + '/images/oursevents@2x.png'
+  // 首頁（含 /home/ 帶尾斜線，React Router 一樣會配到 HomeHandler）og:image 由 Helmet 出（小雙 12/25 審 ff264e3 第 3 點）
+  out.ogImage = /^\/(?:home\/?)?$/.test(pathname || '') ? null : SITE_BASE + '/images/oursevents@2x.png'
   const detail = state && state.post && state.post.detail
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
@@ -394,7 +396,9 @@ export function pageSeo (pathname, state, opts) {
     out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
     out.ogTitle = String(detail.title || '').trim() || null
-    out.ogDescription = null  // 活動頁的 og:description／og:image 由 PostDetailHandler（Helmet）出
+    // 活動頁的 og:description／og:image 由 PostDetailHandler（Helmet）出；
+    // 但內文去標籤後是空的，Helmet 不出 og:description → 這裡保留站台說明（小雙 12/25 審 ff264e3 第 2 點）
+    out.ogDescription = ogDescription(detail.content) ? null : SITE_DESCRIPTION
     out.ogImage = null
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
@@ -413,6 +417,10 @@ export function pageSeo (pathname, state, opts) {
     out.robots = detailStatus === 404 ? 'noindex' : null
     // 404：API 說沒有這則（含不是合法 hid 的網址）；其他（API 讀資料庫出錯 403、連不上）→ 503 請爬蟲晚點再來，不要因為一時故障被移出索引
     out.status = detailStatus === 404 ? 404 : 503
+    // 讀不到的活動頁：PostDetailHandler 仍會用 Helmet 出一個站台 og:image，這裡不再出，免得重複；
+    // og:description 跟 /e/ 那種 404 一樣不出（小雙 12/25 審 ff264e3 第 1 點）
+    out.ogDescription = null
+    out.ogImage = null
   }
   return out
 }
