@@ -133,6 +133,16 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     }, attrs))
   }
   const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)[1]
+  // 找不到活動的畫面：照通用 404 頁給三個出口（UX 稽核：原本只寫「本佈告已刪除。」、沒有下一步）
+  const MISSING_TEXT = ['找不到這則佈告', '可能已刪除、已過期，或網址打錯了。']
+  const EXITS = [['/', '回首頁'], ['/w/cal', '看活動月曆'], ['/search', '搜尋活動']]
+  const hasExit = (html, href, label) =>
+    new RegExp('<a[^>]*href="' + href + '"[^>]*>' + label + '</a>').test(html)
+  const expectMissingPage = (html, u) => {
+    MISSING_TEXT.forEach((t) => expect(html, u + ' ' + t).to.contain(t))
+    EXITS.forEach(([href, label]) => expect(hasExit(html, href, label), u + ' ' + href).to.equal(true))
+    expect(html, u).to.not.contain('本佈告已刪除')
+  }
   const eventLd = (html) => {
     const re = /<script type="application\/ld\+json">([^<]*)<\/script>/g
     let m
@@ -169,6 +179,7 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
       expect(res.text, u).to.not.contain('rel="canonical"')
       expect(res.text, u).to.not.contain('undefined |')
       expect(eventLd(res.text), u).to.equal(null)
+      expectMissingPage(res.text, u)
     }
   })
 
@@ -176,6 +187,29 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     const p = yield* post({ status: 1 })
     const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
     expect(res.status).to.equal(404)
+    // 刪除／下架的和從來沒有的講法一樣，不分開
+    expect(res.text).to.contain('<meta name="robots" content="noindex" />')
+    expectMissingPage(res.text, 'status 1')
+  })
+
+  it('對照組：存在的活動不出「找不到」畫面', function *() {
+    const p = yield* post({})
+    const res = yield call(supertest(server).get('/w/' + hashids.encode(p.id)))
+    expect(res.status).to.equal(200)
+    expect(res.text).to.not.contain('找不到這則佈告')
+    expect(res.text).to.not.contain('可能已刪除、已過期')
+    expect(res.text).to.contain('聖誕佈道會')
+  })
+
+  it('站內導覽照常（找不到活動的頁面也有外框選單）', function *() {
+    const ok = yield call(supertest(server).get('/w/cal'))
+    const miss = yield call(supertest(server).get('/w/ZZZZZZZZ'))
+    expect(miss.status).to.equal(404)
+    // 外框 HeaderComponent 的選單（附近活動、張貼活動）在一般頁和找不到頁都有
+    ;['/nearby', '/post'].forEach((href) => {
+      expect(ok.text, href).to.contain('href="' + href + '"')
+      expect(miss.text, href).to.contain('href="' + href + '"')
+    })
   })
 
   it('活動 API 連不上 → 503（不是 404、也不是 200 軟頁），標題不出 undefined', function *() {
@@ -186,6 +220,10 @@ describe('SEO：活動頁整頁（真的 API＋appView）', function () {
     expect(res.headers['retry-after']).to.equal('600') // 請爬蟲 10 分鐘後再來（小布 12/23）
     expect(titleOf(res.text)).to.equal('活動訊息佈告 OursEvents')
     expect(res.text).to.not.contain('name="robots"')
+    // 一時故障不能說「找不到」，也不能說已刪除
+    expect(res.text).to.not.contain('找不到這則佈告')
+    expect(res.text).to.not.contain('本佈告已刪除')
+    expect(res.text).to.contain('暫時無法讀取這則佈告')
   })
 
   it('404、200 不帶 Retry-After', function *() {
