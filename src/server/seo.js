@@ -367,7 +367,9 @@ export function pageSeo (pathname, state, opts) {
     breadcrumbLd: null,
     ogTitle: null,    // 有值時樣板的 og:title 用它（B5：活動頁 og:title 只放活動名稱，不帶「｜站名」）
     status: null,     // 有值時 appView 用它當 HTTP 狀態（找不到活動 404、讀取失敗 503）
-    robots: null      // 有值時樣板出 <meta name="robots">
+    robots: null,     // 有值時樣板出 <meta name="robots">
+    ogDescription: null, // B4（小薇 12/25）：有值時樣板出 og:description（活動頁由 PostDetailHandler 自己出，這裡留 null）
+    ogImage: null        // B4：有值時樣板出 og:image（首頁、活動頁由 Helmet 自己出，這裡留 null 免得重複）
   }
   // B3（小薇 12/23 工單）：沒定義的路徑 → 404＋noindex、不出 canonical（原本 200 軟 404，例 /e/、/sitemap_index.xml）
   if (opts && opts.routeNotFound) {
@@ -376,6 +378,9 @@ export function pageSeo (pathname, state, opts) {
     out.status = 404
     return out
   }
+  // B4：一般頁（列表、月曆、分類…）也要有 og:description、og:image，分享預覽才不會空白
+  out.ogDescription = SITE_DESCRIPTION
+  out.ogImage = (pathname === '/' || pathname === '/home') ? null : SITE_BASE + '/images/oursevents@2x.png'
   const detail = state && state.post && state.post.detail
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
@@ -389,6 +394,8 @@ export function pageSeo (pathname, state, opts) {
     out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
     out.ogTitle = String(detail.title || '').trim() || null
+    out.ogDescription = null  // 活動頁的 og:description／og:image 由 PostDetailHandler（Helmet）出
+    out.ogImage = null
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
     const crumbs = [['首頁', '/']]
