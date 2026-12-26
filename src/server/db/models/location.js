@@ -27,8 +27,12 @@ module.exports = (sequelize, Sequelize) => {
         }
       },
       validate: {
+        // set() 已把 [lng, lat] 包成 GeoJSON Point，驗證拿到的是包好的物件（2025-06 改成 validate 後一直判失敗、
+        // locations 從 2025-06-22 起就沒再寫入：Asana 1221771790161214）
         isCoordinateArray(value) {
-          if (value !== null && (!isArray(value) || value.length !== 2)) {
+          if (value === null) return;
+          const coords = (value && !isArray(value) && value.type === 'Point') ? value.coordinates : value;
+          if (!isArray(coords) || coords.length !== 2 || !coords.every((n) => typeof n === 'number' && isFinite(n))) {
             throw new Error('Must be an array with a coordinate');
           }
         }

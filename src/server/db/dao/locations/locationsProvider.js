@@ -55,6 +55,7 @@ exports.destroy = function* (postId) {
       postId: postId
     }
   })
+  if (!location) return null
   return yield location.destroy({
     force: true
   })
@@ -89,6 +90,33 @@ const nearByParams = exports.nearByParams = function (limit, pattern) {
     if (lim > NEARBY_MAX_LIMIT) lim = NEARBY_MAX_LIMIT
   }
   return { lat, lng, dist, limit: lim }
+}
+
+/* 活動的 lat/lng → locations 用的 [lng, lat]；不是有效經緯度回 null */
+const num = function (v) {
+  if (typeof v === 'number') return v
+  if (typeof v === 'string' && v.trim() !== '') return Number(v.trim())
+  return NaN
+}
+const pointFrom = exports.pointFrom = function (lat, lng) {
+  const la = num(lat)
+  const ln = num(lng)
+  if (!isFinite(la) || !isFinite(ln)) return null
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return null
+  if (la === 0 && ln === 0) return null
+  return [ln, la]
+}
+
+/* 新增／修改活動後同步 locations（附近清單只查這張表）。只在 PostGIS 有用。
+   傳存檔後活動的 lat/lng：有效 → 寫入或更新；清空、無效或 (0,0) → 刪掉 locations 列，
+   免得活動還掛在舊位置。不是 postgres 回 'skip'。錯誤往外丟，呼叫端記 log。 */
+exports.syncPost = function* (postId, lat, lng) {
+  const { dialect } = models.sequelize.options
+  if (dialect !== 'postgres') return 'skip'
+  if (!isFinite(+postId)) return 'skip'
+  const point = pointFrom(lat, lng)
+  if (!point) return yield exports.destroy(postId)
+  return yield exports.createOrUpdate(postId, { geometry: point })
 }
 
 /* eslint-disable max-len, camelcase */

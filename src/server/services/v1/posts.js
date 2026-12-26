@@ -157,12 +157,10 @@ export default new Resource('posts', {
 
       const post = yield Post.create(body)
 
-      if (post.id && body.lat && body.lng) {
+      if (post.id) {
         try {
-          yield Location.create(post.id, {
-            geometry: [body.lng , body.lat]
-          })
-        } catch (err) {debug('dev')('Database ERROR: create geometry, postgres ONLY')}
+          yield Location.syncPost(post.id, body.lat, body.lng)
+        } catch (err) { console.error('[locations] 新增活動寫入地點失敗 post#' + post.id, err.message) }
       }
 
       this.type = 'json'
@@ -298,12 +296,11 @@ export default new Resource('posts', {
 
       const post = yield Post.update(this.params.post, body)
 
-      if (post.id && body.lat && body.lng) {
+      if (post.id) {
         try {
-          yield Location.createOrUpdate(post.id, {
-            geometry: [body.lng , body.lat]
-          })
-        } catch (err) {debug('dev')('Database ERROR: update geometry, postgres ONLY')}
+          // 用存檔後的經緯度：沒帶 lat 的部分更新保持原位置，清空的會刪掉 locations 列
+          yield Location.syncPost(post.id, post.lat, post.lng)
+        } catch (err) { console.error('[locations] 修改活動更新地點失敗 post#' + post.id, err.message) }
       }
 
       this.type = 'json'
@@ -328,7 +325,7 @@ export default new Resource('posts', {
       if (post.id) {
         try {
           yield Location.destroy(post.id)
-        } catch (err) {debug('dev')('Database ERROR: destroy geometry, postgres ONLY')}
+        } catch (err) { console.error('[locations] 刪除活動移除地點失敗 post#' + post.id, err.message) }
       }
 
       this.type = 'json'
