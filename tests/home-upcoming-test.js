@@ -3,7 +3,7 @@
 // 改成：只列還沒結束的（台北日期）、開始日近的在前、已開始的長期公告排後面、跨年的日期帶年份
 import { expect } from "chai"
 import models from "src/server/db/models"
-import { listWithType, sortUpcoming, HOME_LONG_RUNNING_DAYS } from "src/server/db/dao/posts/postsProvider"
+import { listWithType, sortUpcoming, pageWindow, HOME_LONG_RUNNING_DAYS } from "src/server/db/dao/posts/postsProvider"
 import { toShortDateWithYear } from "src/shared/utils/date-utils"
 
 const DAY = 24 * 3600 * 1000
@@ -100,6 +100,26 @@ describe("首頁公告：listWithType 查資料庫", function () {
     // 隔天（台北 12/26）「今天結束」那則就不列了
     const next = yield* listWithType(1, 0, 20, new Date(NOW.getTime() + DAY))
     expect(titles(next)).to.deep.equal(["12/28", "2027/06 報名", "2017～2037 常態公告"])
+  })
+
+  it("offset／limit 夾限：負數、0、非數字不會切出錯的筆數（小雙 12/25 建議）", function *() {
+    yield* post("12/26", tpe("2026-12-26"), tpe("2026-12-26"))
+    yield* post("12/27", tpe("2026-12-27"), tpe("2026-12-27"))
+    yield* post("12/28", tpe("2026-12-28"), tpe("2026-12-28"))
+    expect(titles(yield* listWithType(1, 0, -1, NOW))).to.deep.equal(["12/26", "12/27", "12/28"])
+    expect(yield* listWithType(1, 0, 0, NOW)).to.deep.equal([])
+    expect(titles(yield* listWithType(1, -2, 2, NOW))).to.deep.equal(["12/26", "12/27"])
+    expect(titles(yield* listWithType(1, 1, 1, NOW))).to.deep.equal(["12/27"])
+    expect(titles(yield* listWithType(1, "x", "y", NOW))).to.deep.equal(["12/26", "12/27", "12/28"])
+  })
+
+  it("pageWindow 規則", function () {
+    expect(pageWindow(0, 20)).to.deep.equal({ start: 0, count: 20 })
+    expect(pageWindow(-5, -1)).to.deep.equal({ start: 0, count: 20 })
+    expect(pageWindow(3, 0)).to.deep.equal({ start: 3, count: 0 })
+    expect(pageWindow(undefined, undefined)).to.deep.equal({ start: 0, count: 20 })
+    expect(pageWindow("2", "5")).to.deep.equal({ start: 2, count: 5 })
+    expect(pageWindow(1.9, 2.7)).to.deep.equal({ start: 1, count: 2 })
   })
 
   it("type 不合法照舊回空陣列", function *() {

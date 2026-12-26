@@ -188,7 +188,9 @@ exports.listWithType = function *(type, offset=0, limit=20, now) {
   if (!type) return []
   if (!isFinite(+type)) return []
 
-  const midnight = taipeiMidnight(now || new Date())
+  // 同一個「現在」給篩選和排序用，跨午夜時兩邊才不會差一天（小雙 12/25 建議）
+  const refNow = now || new Date()
+  const midnight = taipeiMidnight(refNow)
   // 排序規則要用到「今天」，SQL 只先篩掉已結束的，排序與分頁在下面做（公告 type=1 未結束的筆數不多）
   const items = yield Post.findAll({
     where: {
@@ -201,8 +203,23 @@ exports.listWithType = function *(type, offset=0, limit=20, now) {
     },
     raw: true
   })
-  const sorted = exports.sortUpcoming(items, now)
-  return sorted.slice(+offset || 0, (+offset || 0) + (+limit || 20))
+  const sorted = exports.sortUpcoming(items, refNow)
+  const { start, count } = exports.pageWindow(offset, limit)
+  return sorted.slice(start, start + count)
+}
+
+// offset／limit 夾限（API 只驗 type: number，負數會掉進 Array.slice 的負索引；小雙 12/25 建議）
+// offset：非數字或負數 → 0；limit：沒傳或非數字 → 20、0 → 0 筆、負數 → 20
+exports.pageWindow = function (offset, limit) {
+  const o = Math.floor(+offset)
+  const start = Number.isFinite(o) && o > 0 ? o : 0
+  const l = Math.floor(+limit)
+  let count = 20
+  if (limit !== undefined && limit !== null && limit !== '' && Number.isFinite(l)) {
+    if (l === 0) count = 0
+    else if (l > 0) count = l
+  }
+  return { start, count }
 }
 
 exports.listWithUser = function *(offset=0, limit=20, uid) {
