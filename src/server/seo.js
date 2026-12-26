@@ -137,15 +137,28 @@ export function organizerDisplayName (name) {
   return cut || n
 }
 
-// 經緯度是不是在台灣（本島、澎湖、金門、馬祖；粗框，只用來補 addressCountry）
+// 經緯度是不是在台灣（只用來補 addressCountry）
+// 拆三個小框：一個大框會把福州、泉州、莆田也算進來（小雙 12/26 審 PR #39）
+//   本島＋澎湖＋蘭嶼綠島／金門／馬祖
 export function inTaiwan (lat, lng) {
-  return lat >= 21.8 && lat <= 26.5 && lng >= 118.1 && lng <= 122.1
+  return (lat >= 21.8 && lat <= 25.65 && lng >= 119.2 && lng <= 122.1) ||
+    (lat >= 24.37 && lat <= 24.54 && lng >= 118.20 && lng <= 118.48) ||
+    (lat >= 25.94 && lat <= 26.40 && lng >= 119.90 && lng <= 120.55)
 }
 
-// 地點文字看起來就是地址才拿來當 streetAddress：「縣市＋區鄉鎮路街」或「路街＋門牌號」
-// 場地名稱「看見餐廳」「社區活動中心」「門市」不算
+// 地點文字看起來就是地址才拿來當 streetAddress（小雙 12/26 審 PR #39：拿掉無界 .*）
+// - 路街門牌：路／街／大道後面緊接（段）（巷）（弄）門牌號；「路加廳 3 號教室」不算
+// - 縣市＋行政區：縣市後 1～3 字接區／鄉／鎮／市；
+//   社區、園區、校區、展區、服務區、門市、夜市、市民、市場、市集不算
+const STREET_NO_RE = /(?:路|街|大道)(?:[一二三四五六七八九十\d]+段)?(?:\s*\d+\s*巷)?(?:\s*\d+\s*弄)?\s*\d+(?:-\d+|之\d+)?\s*號/
+const ADMIN_RE = /[\u4e00-\u9fff][縣市][\u4e00-\u9fff]{1,3}?(?<![社園校展務門夜])(?:區|鄉|鎮|市)(?![民場集])/
 export function looksLikeAddress (s) {
-  return typeof s === 'string' && /[縣市].*(區|鄉|鎮|市|路|街|大道)|(路|街|大道).*\d+\s*號/.test(s)
+  return typeof s === 'string' && (STREET_NO_RE.test(s) || ADMIN_RE.test(s))
+}
+
+// 地址字串欄位：純空白當作沒有（小雙 12/26 小建議）
+function trimmed (v) {
+  return typeof v === 'string' ? v.trim() : v
 }
 
 // 時間點 → 台北時間 "2026-12-24T00:00+08:00"；讀不出來 → null
@@ -187,9 +200,9 @@ export function eventJsonLd (post, now) {
     isFinite(post.lat) && isFinite(post.lng)
   let address = clean({
     '@type': 'PostalAddress',
-    streetAddress: post.address,
-    addressLocality: post.city,
-    postalCode: post.zipcode,
+    streetAddress: trimmed(post.address),
+    addressLocality: trimmed(post.city),
+    postalCode: trimmed(post.zipcode),
     addressCountry: countryCode(post.country)
   })
   // 資料庫一個地址欄位都沒有（正式站常見：只有場地名＋經緯度）→ 用看得出來的補，不編資料
