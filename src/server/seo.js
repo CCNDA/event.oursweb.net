@@ -137,6 +137,17 @@ export function organizerDisplayName (name) {
   return cut || n
 }
 
+// 經緯度是不是在台灣（本島、澎湖、金門、馬祖；粗框，只用來補 addressCountry）
+export function inTaiwan (lat, lng) {
+  return lat >= 21.8 && lat <= 26.5 && lng >= 118.1 && lng <= 122.1
+}
+
+// 地點文字看起來就是地址才拿來當 streetAddress：「縣市＋區鄉鎮路街」或「路街＋門牌號」
+// 場地名稱「看見餐廳」「社區活動中心」「門市」不算
+export function looksLikeAddress (s) {
+  return typeof s === 'string' && /[縣市].*(區|鄉|鎮|市|路|街|大道)|(路|街|大道).*\d+\s*號/.test(s)
+}
+
 // 時間點 → 台北時間 "2026-12-24T00:00+08:00"；讀不出來 → null
 export function taipeiIso (v) {
   const d = parseDate(v)
@@ -174,13 +185,22 @@ export function eventJsonLd (post, now) {
 
   const hasGeo = typeof post.lat === 'number' && typeof post.lng === 'number' &&
     isFinite(post.lat) && isFinite(post.lng)
-  const address = clean({
+  let address = clean({
     '@type': 'PostalAddress',
     streetAddress: post.address,
     addressLocality: post.city,
     postalCode: post.zipcode,
     addressCountry: countryCode(post.country)
   })
+  // 資料庫一個地址欄位都沒有（正式站常見：只有場地名＋經緯度）→ 用看得出來的補，不編資料
+  // （Google 活動複合式結果 location.address 必填；Asana 1221697768357836 12/24 留言）
+  if (Object.keys(address).length === 1) {
+    address = clean({
+      '@type': 'PostalAddress',
+      streetAddress: looksLikeAddress(post.place) ? post.place.trim() : null,
+      addressCountry: hasGeo && inTaiwan(post.lat, post.lng) ? 'TW' : null
+    })
+  }
   let location = null
   let mode = null
   if (post.place || post.address) {
