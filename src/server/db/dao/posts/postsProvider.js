@@ -17,6 +17,12 @@ const Post = models.posts
 const User = models.users
 const UserInfo = models.usersInfo
 
+// 台北今天 0 點（UTC+8，沒有日光節約）的 Date
+function taipeiMidnight (now) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
+    (now.getUTCHours() >= 16 ? 24 * 3600 * 1000 : 0))
+}
+
 exports.create = function *(post) {
   const fillable = [
     'uid',
@@ -145,21 +151,75 @@ exports.listWithCprop = function *(cprop, offset=0, limit=20, nocontent=false) {
   }
 }
 
+// 首頁公告列表（type=1，HomeHandler 的 newsList）：只列還沒結束的，開始日近的在前
+// - 還沒結束：結束日 >= 台北今天 0 點；沒有結束日（或結束日早於開始日）就看開始日
+// - 排序鍵：max(開始日, 今天)，已開始的算今天；同鍵時先結束的在前，再照 id
+// - 長期刊登（已開始、而且開始到結束超過 HOME_LONG_RUNNING_DAYS 天，例如跨年的常態公告）排在所有一般活動後面，
+//   免得它們因為「已開始＝今天」一直佔住最上面；還沒開始的長期公告照開始日排
+exports.HOME_LONG_RUNNING_DAYS = 30
+const DAY_MS = 24 * 3600 * 1000
+
+function toTime (v) {
+  if (v === null || typeof v === 'undefined' || v === '') return NaN
+  if (v instanceof Date) return v.getTime()
+  const m = moment(v, ['YYYY-MM-DD HH:mm:ss.SSS Z', 'YYYY-MM-DD HH:mm:ss Z', moment.ISO_8601], true)
+  return m.isValid() ? m.valueOf() : new Date(v).getTime()
+}
+
+exports.sortUpcoming = function (items, now) {
+  const today = taipeiMidnight(now || new Date()).getTime()
+  const longMs = exports.HOME_LONG_RUNNING_DAYS * DAY_MS
+  const rows = []
+  ;(items || []).forEach((item) => {
+    const start = toTime(item.startDate)
+    if (!isFinite(start)) return
+    const rawEnd = toTime(item.endDate)
+    const end = isFinite(rawEnd) && rawEnd >= start ? rawEnd : start
+    if (end < today) return
+    const long = start < today && end - start > longMs
+    rows.push({ item, start, end, key: Math.max(start, today), tier: long ? 1 : 0 })
+  })
+  rows.sort((a, b) => (a.tier - b.tier) || (a.key - b.key) || (a.end - b.end) || (+a.item.id - +b.item.id))
+  return rows.map((r) => r.item)
+}
+
 /* eslint-disable camelcase */
-exports.listWithType = function *(type, offset=0, limit=20) {
+exports.listWithType = function *(type, offset=0, limit=20, now) {
   if (!type) return []
   if (!isFinite(+type)) return []
 
-  return yield Post.findAll({
-    offset: offset,
-    limit: limit,
-    order: [[ 'start_date', 'DESC' ]],
+  // 同一個「現在」給篩選和排序用，跨午夜時兩邊才不會差一天（小雙 12/25 建議）
+  const refNow = now || new Date()
+  const midnight = taipeiMidnight(refNow)
+  // 排序規則要用到「今天」，SQL 只先篩掉已結束的，排序與分頁在下面做（公告 type=1 未結束的筆數不多）
+  const items = yield Post.findAll({
     where: {
       type: +type,
-      status: 0
+      status: 0,
+      [Op.or]: [
+        { endDate: { [Op.gte]: midnight } },
+        { startDate: { [Op.gte]: midnight } }
+      ]
     },
     raw: true
   })
+  const sorted = exports.sortUpcoming(items, refNow)
+  const { start, count } = exports.pageWindow(offset, limit)
+  return sorted.slice(start, start + count)
+}
+
+// offset／limit 夾限（API 只驗 type: number，負數會掉進 Array.slice 的負索引；小雙 12/25 建議）
+// offset：非數字或負數 → 0；limit：沒傳或非數字 → 20、0 → 0 筆、負數 → 20
+exports.pageWindow = function (offset, limit) {
+  const o = Math.floor(+offset)
+  const start = Number.isFinite(o) && o > 0 ? o : 0
+  const l = Math.floor(+limit)
+  let count = 20
+  if (limit !== undefined && limit !== null && limit !== '' && Number.isFinite(l)) {
+    if (l === 0) count = 0
+    else if (l > 0) count = l
+  }
+  return { start, count }
 }
 
 exports.listWithUser = function *(offset=0, limit=20, uid) {
@@ -718,12 +778,6 @@ exports.loadAllPostId = function *() {
     },
     raw: true
   })
-}
-
-// 台北今天 0 點（UTC+8，沒有日光節約）的 Date
-function taipeiMidnight (now) {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 3600 * 1000 +
-    (now.getUTCHours() >= 16 ? 24 * 3600 * 1000 : 0))
 }
 
 // sitemap 用：公開活動的 id 與最後修改時間，照 id 由小到大（分檔穩定：舊活動不會因為別則更新而換檔）

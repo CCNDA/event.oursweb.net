@@ -46,6 +46,15 @@ export function toShortDate (date) {
   return moment(new Date()).format('MM/DD')
 }
 
+// 跟 toShortDate 一樣是 MM/DD，但年份跟今年不同時改成 YYYY/MM/DD（首頁公告用：跨年、明年的活動才看得出年份）
+export function toShortDateWithYear (date, now) {
+  const moment = require('moment')
+  const m = moment(date, 'YYYY-MM-DD HH:mm:ss ZZ')
+  if (!m.isValid()) return toShortDate(date)
+  const thisYear = moment(now || new Date()).year()
+  return m.year() === thisYear ? m.format('MM/DD') : m.format('YYYY/MM/DD')
+}
+
 export function toYear (date) {
   const moment = require('moment')
   if (moment(date, 'YYYY-MM-DD HH:mm:ss ZZ').isValid()) {
