@@ -1,4 +1,5 @@
 import React, { Component, PropTypes } from 'react'
+import { a11yText } from 'shared/utils/a11y-text'
 import GMap from 'shared/components/addon/maps/gmap'
 import { isEmpty } from 'lodash'
 import moment from 'moment'
@@ -46,7 +47,8 @@ export default class Post extends Component {
   }
 
   static contextTypes = {
-    history: PropTypes.object.isRequired
+    history: PropTypes.object.isRequired,
+    translator: PropTypes.object
   }
 
   constructor (props) {
@@ -131,6 +133,7 @@ export default class Post extends Component {
   }
 
   handleImgClick (src, event) {
+    if (event && event.preventDefault) event.preventDefault()
     Lightbox.show(
       <img src={src} />
     )
@@ -187,25 +190,31 @@ export default class Post extends Component {
       }
     })
     if (!isEmpty(imgs)) {
+      // 無障礙（Asana 1221811362088162）：圖片要有 alt、連結要能用鍵盤開；
+      // 只有一張圖時 nuka-carousel 不會包 <li>，<ul> 底下直接放 <a> 不合法，所以一張圖不走輪播
+      const slides = imgs.map(function (link, i) {
+        const src = '/uploads/' + link
+        return (
+          <a
+            key={i}
+            className="carousel"
+            href={src}
+            onClick={this.handleImgClick.bind(this, src)}>
+            <img src={src} alt={a11yText(this.context, 'a11y.event_image', { n: i + 1 })} />
+          </a>
+        )
+      }.bind(this))
+      if (slides.length === 1) {
+        return (
+          <div className="ui basic segment single-image">
+            {slides[0]}
+          </div>
+        )
+      }
       return (
         <div className="ui basic segment">
           <Carousel cellAlign="center" slideWidth="100%">
-          {
-            imgs.map(function (link) {
-              if (checkImageFile(link)) {
-                const src = '/uploads/' + link
-                return (
-                  <a
-                    className="carousel"
-                    onClick={this.handleImgClick.bind(this, src)}>
-                    <img src={src} />
-                  </a>
-                )
-              } else {
-                return (<div />)
-              }
-            }.bind(this))
-          }
+            {slides}
           </Carousel>
         </div>
       )
@@ -370,9 +379,9 @@ export default class Post extends Component {
                       {finalContent}
                       { files && !isEmpty(files)
                         &&
-                        <h4 className="ui horizontal divider header">
+                        <h3 className="ui horizontal divider header attachments-title">
                           <Translate content="post.detail.attachments" />
-                        </h4> }
+                        </h3> }
                       <ul className="fileList">
                       {
                         files && !isEmpty(files)
@@ -403,12 +412,15 @@ export default class Post extends Component {
                     <div className="ui buttons left floated">
                       <FacebookShareButton {...shareInfo}>
                         <FacebookIcon size={shareIconSize} round />
+                        <span className="sr-only">{a11yText(this.context, 'a11y.share_facebook')}</span>
                       </FacebookShareButton>
                       <LinkedinShareButton {...shareInfo}>
                         <LinkedinIcon size={shareIconSize} round />
+                        <span className="sr-only">{a11yText(this.context, 'a11y.share_linkedin')}</span>
                       </LinkedinShareButton> |
                       <TwitterShareButton {...shareInfo}>
                         <TwitterIcon size={shareIconSize} round />
+                        <span className="sr-only">{a11yText(this.context, 'a11y.share_twitter')}</span>
                       </TwitterShareButton>
                       <LineShareButton url={shareInfo.url} size={shareIconSize} />
                     </div>
@@ -466,7 +478,11 @@ export default class Post extends Component {
               <div className="row">
                 <ADContent />
                 <div className="ui basic segment center">
-                  <a href="http://www.ccnda.org" target="_blank">
+                  <a
+                    href="http://www.ccnda.org"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={a11yText(this.context, 'a11y.ccnda_link')}>
                     <div className="image logo border"></div>
                   </a>
                 </div>

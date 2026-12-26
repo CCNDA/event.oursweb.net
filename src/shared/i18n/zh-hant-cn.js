@@ -344,6 +344,18 @@ module.exports = {
       }
     }
   },
+  a11y: {
+    share_facebook: '分享到 Facebook',
+    share_google: '分享到 Google+',
+    share_linkedin: '分享到 LinkedIn',
+    share_twitter: '分享到 Twitter',
+    ccnda_link: '中华基督教网路发展协会网站（另开新窗口）',
+    event_image: '活动图片 %(n)s（点开放大）',
+    route_transit: '公共交通路线',
+    route_walking: '步行路线',
+    route_driving: '开车路线',
+    route_reset: '清除路线'
+  },
   message: {
     email: {
       unique: '此电子邮件信箱已经注册了'

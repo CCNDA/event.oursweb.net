@@ -1,4 +1,5 @@
 import React, { Component, PropTypes } from 'react'
+import { a11yText } from 'shared/utils/a11y-text'
 import { Link } from 'react-router'
 import { isEmpty, at } from 'lodash'
 import { toShortDate } from 'shared/utils/date-utils'
@@ -17,6 +18,10 @@ export default class HomeComponent extends Component {
   static propTypes = {
     post: PropTypes.object.isRequired,
     defaultLocale: PropTypes.string.isRequired
+  }
+
+  static contextTypes = {
+    translator: PropTypes.object
   }
 
   constructor (props) {
@@ -44,7 +49,7 @@ export default class HomeComponent extends Component {
     return (
       <div key={post.id} className="ui orange icon message">
         <div className="content">
-          <h3>
+          <h2 className="news-item-title">
             <Link to={`/w/${post.id}`}>
               <span className="ui orange">
                 [{at(PostPropArray(originLocaleName(defaultLocale)), post.prop)}]
@@ -53,7 +58,7 @@ export default class HomeComponent extends Component {
               {post.ocname && post.ocname !== '0' ? tongwenAutoStr(post.ocname, defaultLocale)
                 : <Translate content="news.unnamed" />}
             </Link>
-          </h3>
+          </h2>
           <div className="header">
             <div className="ui teal horizontal label">{eventDate}</div>
             {tongwenAutoStr(post.title, defaultLocale)}
@@ -80,7 +85,7 @@ export default class HomeComponent extends Component {
               </Link>
             </div>
             <div className="mobile only row">
-              <Link to="/w/today">
+              <Link to="/w/today" aria-label={a11yText(this.context, 'header.overview')}>
                 <div className="image logo-oursevents-mobile"></div>
               </Link>
             </div>
@@ -114,7 +119,11 @@ export default class HomeComponent extends Component {
             </div>
           )}
           <div className="ui basic segment center">
-            <a href="http://www.ccnda.org" target="_blank">
+            <a
+              href="http://www.ccnda.org"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={a11yText(this.context, 'a11y.ccnda_link')}>
               <div className="image logo border"></div>
             </a>
           </div>
@@ -123,7 +132,7 @@ export default class HomeComponent extends Component {
           <div className="ui grid center aligned">
             <div className="tablet computer only row">
               <div className="ui center">
-                <Link to="/post">
+                <Link to="/post" aria-label={a11yText(this.context, 'header.post')}>
                   <div className="image logo-oursevents"></div>
                 </Link>
                 <CpropList
