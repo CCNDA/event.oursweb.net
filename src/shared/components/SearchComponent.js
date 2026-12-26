@@ -81,13 +81,17 @@ export default class Search extends Component {
               </div>
             </form>
           </div>
-          <div className="row">
+          {/* 即時區：同一頁換關鍵字（前進／後退、重新搜尋）時讀屏軟體會念出新標題與「找不到」；
+              區塊一直都在，只換內容，才念得到 */}
+          <div className="row" role="status" aria-live="polite" aria-atomic="true">
             {query
               && (<h4>
                 <Translate
                   content="search.title"
                   keyword={tongwenAutoStr(query, this.props.defaultLocale)}/>
               </h4>)}
+            {!!query && !loading && isEmpty(data)
+              && (<Translate content="search.empty" className="sr-only" />)}
           </div>
           <div className="row">
             {!query && (
