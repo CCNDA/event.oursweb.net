@@ -2,6 +2,7 @@ import Resource from 'koa-resource-router'
 import validate from 'parameter'
 import parse from 'co-body'
 import hashids from 'src/shared/utils/hashids-plus'
+import publicUser from './publicUser'
 import RestAuth from 'src/server/passport/auth/rest-auth'
 import db from 'src/server/db'
 import nunjucks from 'nunjucks'
@@ -52,7 +53,7 @@ export default new Resource('users', {
       const user = yield User.create(body)
       this.type = 'json'
       this.status = 201
-      this.body = hashids.encodeJson(user)
+      this.body = publicUser(user)
     } catch (err) {
       this.type = 'json'
       this.status = 200
@@ -70,7 +71,7 @@ export default new Resource('users', {
 
       this.type = 'json'
       this.status = 200
-      this.body = hashids.encodeJson(user)
+      this.body = publicUser(user)
     } catch (err) {
       this.type = 'json'
       this.status = 404
@@ -110,7 +111,7 @@ export default new Resource('users', {
       const user = yield User.update(this.params.user, changes)
       this.type = 'json'
       this.status = 201
-      this.body = hashids.encodeJson(user)
+      this.body = publicUser(user)
     } catch (err) {
       this.type = 'json'
       this.status = 404
@@ -128,7 +129,7 @@ export default new Resource('users', {
       const user = yield User.delete(this.params.user)
       this.type = 'json'
       this.status = 200
-      this.body = hashids.encodeJson(user)
+      this.body = publicUser(user)
     } catch (err) {
       this.type = 'json'
       this.status = 404
