@@ -18,7 +18,8 @@ export function queryFromLocation (location, store) {
   return normalizeQuery(store && store.query && store.query.q)
 }
 
-class SearchHandler extends Component {
+// 具名匯出給單元測試用（tests/search-q-refetch-test.js）；頁面照舊用下面 connect 過的 default
+export class SearchHandler extends Component {
 
   static propTypes = {
     dispatch: PropTypes.func.isRequired,
