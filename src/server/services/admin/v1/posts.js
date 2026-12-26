@@ -79,86 +79,16 @@ export default new Resource('posts', {
       this.body = err
     }
   }],
-  update: [ RestAuth, function *(next) {
-    const body = this.request.body
-    const rule = {
-      uid: { type: 'string' },
-      type: { type: 'string' },
-      prop: { type: 'string' },
-      startDate: { type: 'int' },
-      endDate: { type: 'int' },
-      openDate: { type: 'int', required: false },
-      closeDate: { type: 'int', required: false },
-      dateType: { type: 'int', required: false },
-      title: { type: 'string' },
-      content: { type: 'string' },
-      lat: { type: 'number', required: false },
-      lng: { type: 'number', required: false },
-      place: { type: 'string', required: false },
-      file: {
-        required: false,
-        type: 'array',
-        itemType: 'string',
-        rule: { type: 'string', allowEmpty: true }
-      },
-      url: {
-        required: false,
-        type: 'url'
-      }
-    }
-    const errors = validate(rule, body)
-    if (errors) {
-      this.type = 'json'
-      this.status = 200
-      this.body = errors
-      return
-    }
-
-    try {
-      const saved = yield Post.load(this.params.post)
-      if (!this.info.isAdmin) {
-        if (saved.uid !== +this.user.id) {
-          throw new Error('user check failed')
-        }
-      }
-      body.uid = saved.uid
-
-      body.startDate = moment(body.startDate).format('YYYY-MM-DD HH:mm:ss')
-      body.endDate = moment(body.endDate).format('YYYY-MM-DD HH:mm:ss')
-
-      if (typeof body.openDate === 'undefined') {
-        body.openDate = body.startDate
-      } else {
-        body.openDate = moment(body.openDate).format('YYYY-MM-DD HH:mm:ss')
-      }
-
-      if (typeof body.closeDate === 'undefined') {
-        body.closeDate = body.endDate
-      } else {
-        body.closeDate = moment(body.closeDate)
-          .endOf('day').format('YYYY-MM-DD HH:mm:ss')
-      }
-
-      body.file = JSON.stringify(body.file)
-
-      try {
-        const userinfo = yield UsersInfo.load(body.uid)
-        body.ocname = userinfo.ocname
-        body.zipcode = userinfo.zipcode
-        body.contact = userinfo.contact
-        body.country = userinfo.country
-        body.city = userinfo.city
-        body.address = userinfo.address
-      } catch (err) {/* no userinfo */}
-      const post = yield Post.update(this.params.post, body)
-
-      this.type = 'json'
-      this.status = 201
-      this.body = hashids.encodeJson(post)
-    } catch (err) {
-      this.type = 'json'
-      this.status = 403
-      this.body = err
-    }
+  // 後台 PUT 明確關掉（小布 12/24 審 907878e，選甲）：
+  //   沒有任何畫面呼叫它（PostActions.js 只打 GET 列表與 POST 垃圾標記），而且 2016 起就壞
+  //   （用 moment／UsersInfo 卻沒 import，一律 403），也是整包寫入、管理者可把活動改掛到任何 uid。
+  //   不要「修好」它：要後台改活動，另開票照白名單欄位重寫，並同步 locations（Location.syncPost）。
+  //   tests/admin-post-put-disabled-test.js 釘住這個決定。
+  update: [ function *() {
+    // Allow 空白＝這個網址沒有可用的方法（GET／POST 是 /posts 集合的，不是 /posts/:hid 的；RFC 9110 15.5.6 允許空值）
+    this.set('Allow', '')
+    this.type = 'json'
+    this.status = 405
+    this.body = { error: 'admin post update is disabled' }
   }]
 })
