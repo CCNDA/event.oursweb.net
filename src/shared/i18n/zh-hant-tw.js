@@ -344,6 +344,18 @@ module.exports = {
       }
     }
   },
+  a11y: {
+    share_facebook: '分享到 Facebook',
+    share_google: '分享到 Google+',
+    share_linkedin: '分享到 LinkedIn',
+    share_twitter: '分享到 Twitter',
+    ccnda_link: '中華基督教網路發展協會網站（另開新視窗）',
+    event_image: '活動圖片 %(n)s（點開放大）',
+    route_transit: '大眾運輸路線',
+    route_walking: '步行路線',
+    route_driving: '開車路線',
+    route_reset: '清除路線'
+  },
   message: {
     email: {
       unique: '此電子郵件信箱已經註冊了'

@@ -344,6 +344,18 @@ module.exports = {
       }
     }
   },
+  a11y: {
+    share_facebook: 'Share on Facebook',
+    share_google: 'Share on Google+',
+    share_linkedin: 'Share on LinkedIn',
+    share_twitter: 'Share on Twitter',
+    ccnda_link: 'CCNDA website (opens in a new window)',
+    event_image: 'Event image %(n)s (open larger)',
+    route_transit: 'Transit directions',
+    route_walking: 'Walking directions',
+    route_driving: 'Driving directions',
+    route_reset: 'Clear directions'
+  },
   message: {
     email: {
       unique: 'email must be unique'
