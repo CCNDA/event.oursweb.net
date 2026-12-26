@@ -128,7 +128,7 @@ describe('locations：寫入點（會員新增、修改都要同步）', functio
   })
   beforeEach(function *() {
     yield models.sequelize.sync({ force: true })
-    member = yield models.users.create({ email: 'member@example.org', name: 'member', passwd: yield hashOf('secret123'), status: 1 })
+    member = yield models.users.create({ email: 'member@example.org', name: 'member', passwd: yield hashOf('secret123'), status: 0 })  // 2026-12-24 起 status 0 才是可用會員（local-jwt）
     calls = []
     Loc.syncPost = function* (postId, lat, lng) { calls.push([+postId, lat === null ? null : +lat, lng === null ? null : +lng]); return 'ok' }
   })
