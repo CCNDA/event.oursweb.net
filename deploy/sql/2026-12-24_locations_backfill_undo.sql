@@ -15,6 +15,9 @@
 
 BEGIN;
 
+-- 等鎖最多 5 秒；程式那邊有長交易卡著就直接失敗，不要讓網站排隊等這支（小布 12/26 建議）
+SET LOCAL lock_timeout = '5s';
+
 LOCK TABLE locations IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TEMP TABLE _undo_n ON COMMIT DROP AS

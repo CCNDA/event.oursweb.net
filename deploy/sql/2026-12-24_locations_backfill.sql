@@ -25,6 +25,9 @@
 
 BEGIN;
 
+-- 等鎖最多 5 秒；程式那邊有長交易卡著就直接失敗，不要讓網站排隊等這支（小布 12/26 建議）
+SET LOCAL lock_timeout = '5s';
+
 -- 補資料期間擋住程式寫 locations（只擋寫不擋讀），免得會員同時存同一篇多寫一列
 LOCK TABLE locations IN SHARE ROW EXCLUSIVE MODE;
 
