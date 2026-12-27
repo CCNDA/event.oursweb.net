@@ -60,6 +60,36 @@ describe("首頁公告：sortUpcoming（純函式）", function () {
     ])
   })
 
+  it("開始當日：當天開始的長期公告當天就排在一般活動後面（大沈 12/28：1 號 12/28～2/1、2 號 12/30 單日）", function () {
+    const ev = [
+      { id: 1, title: "12/28～2/1 長期", startDate: tpe("2026-12-28"), endDate: tpe("2027-02-01") },
+      { id: 2, title: "12/30 單日", startDate: tpe("2026-12-30"), endDate: tpe("2026-12-30") }
+    ]
+    // 台北 12/28 0:00 整（UTC 12/27 16:00）就已開始
+    expect(titles(sortUpcoming(ev, new Date("2026-12-27T16:00:00Z")))).to.deep.equal(["12/30 單日", "12/28～2/1 長期"])
+    // 台北 12/28 中午
+    expect(titles(sortUpcoming(ev, new Date("2026-12-28T04:00:00Z")))).to.deep.equal(["12/30 單日", "12/28～2/1 長期"])
+    // 台北 12/28 23:59
+    expect(titles(sortUpcoming(ev, new Date("2026-12-28T15:59:00Z")))).to.deep.equal(["12/30 單日", "12/28～2/1 長期"])
+  })
+
+  it("未開始：長期公告開始時間還沒到就照開始日排（跨午夜：台北 12/27 23:59 還沒開始、12/28 0:00 起排後面）", function () {
+    const ev = [
+      { id: 1, title: "12/28～2/1 長期", startDate: tpe("2026-12-28"), endDate: tpe("2027-02-01") },
+      { id: 2, title: "12/30 單日", startDate: tpe("2026-12-30"), endDate: tpe("2026-12-30") }
+    ]
+    expect(titles(sortUpcoming(ev, new Date("2026-12-27T04:00:00Z")))).to.deep.equal(["12/28～2/1 長期", "12/30 單日"])
+    expect(titles(sortUpcoming(ev, new Date("2026-12-27T15:59:00Z")))).to.deep.equal(["12/28～2/1 長期", "12/30 單日"])
+    expect(titles(sortUpcoming(ev, new Date("2026-12-27T16:00:00Z")))).to.deep.equal(["12/30 單日", "12/28～2/1 長期"])
+    // 開始時間不是 0 點：台北 12/28 10:00 開始，9:59 還沒開始、10:00 起排後面
+    const at10 = [
+      { id: 1, title: "12/28 10:00 起長期", startDate: new Date("2026-12-28T10:00:00+08:00"), endDate: tpe("2027-02-01") },
+      { id: 2, title: "12/30 單日", startDate: tpe("2026-12-30"), endDate: tpe("2026-12-30") }
+    ]
+    expect(titles(sortUpcoming(at10, new Date("2026-12-28T01:59:00Z")))).to.deep.equal(["12/28 10:00 起長期", "12/30 單日"])
+    expect(titles(sortUpcoming(at10, new Date("2026-12-28T02:00:00Z")))).to.deep.equal(["12/30 單日", "12/28 10:00 起長期"])
+  })
+
   it("時區邊界：台北 12/25 23:59（UTC 15:59）結束日 12/25 的還在；台北 12/26 0:00（UTC 16:00）起就不列", function () {
     const ev = [{ id: 1, title: "12/25 結束", startDate: tpe("2026-12-25"), endDate: tpe("2026-12-25") }]
     expect(titles(sortUpcoming(ev, new Date("2026-12-25T15:59:00Z")))).to.deep.equal(["12/25 結束"])

@@ -154,7 +154,7 @@ exports.listWithCprop = function *(cprop, offset=0, limit=20, nocontent=false) {
 // 首頁公告列表（type=1，HomeHandler 的 newsList）：只列還沒結束的，開始日近的在前
 // - 還沒結束：結束日 >= 台北今天 0 點；沒有結束日（或結束日早於開始日）就看開始日
 // - 排序鍵：max(開始日, 今天)，已開始的算今天；同鍵時先結束的在前，再照 id
-// - 長期刊登（已開始、而且開始到結束超過 HOME_LONG_RUNNING_DAYS 天，例如跨年的常態公告）排在所有一般活動後面，
+// - 長期刊登（已開始＝開始時間已到、而且開始到結束超過 HOME_LONG_RUNNING_DAYS 天，例如跨年的常態公告）排在所有一般活動後面，
 //   免得它們因為「已開始＝今天」一直佔住最上面；還沒開始的長期公告照開始日排
 exports.HOME_LONG_RUNNING_DAYS = 30
 const DAY_MS = 24 * 3600 * 1000
@@ -167,7 +167,8 @@ function toTime (v) {
 }
 
 exports.sortUpcoming = function (items, now) {
-  const today = taipeiMidnight(now || new Date()).getTime()
+  const nowMs = (now || new Date()).getTime()
+  const today = taipeiMidnight(new Date(nowMs)).getTime()
   const longMs = exports.HOME_LONG_RUNNING_DAYS * DAY_MS
   const rows = []
   ;(items || []).forEach((item) => {
@@ -176,7 +177,8 @@ exports.sortUpcoming = function (items, now) {
     const rawEnd = toTime(item.endDate)
     const end = isFinite(rawEnd) && rawEnd >= start ? rawEnd : start
     if (end < today) return
-    const long = start < today && end - start > longMs
+    // 「已開始」看開始時間是否已到（不是開始日是否早於今天）：當天開始的長期公告當天就排後面（大沈 12/28 審 616d34c）
+    const long = start <= nowMs && end - start > longMs
     rows.push({ item, start, end, key: Math.max(start, today), tier: long ? 1 : 0 })
   })
   rows.sort((a, b) => (a.tier - b.tier) || (a.key - b.key) || (a.end - b.end) || (+a.item.id - +b.item.id))
