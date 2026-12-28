@@ -60,9 +60,17 @@ describe('GSC 重複網頁：pageSeo', function () {
     expect(pageSeo('/c/5', failed).status).to.equal(null)
     const other = { og: { cid: '1', isFetching: false, data: [], oginfo: { cid: '1' }, errors: {} } }
     expect(pageSeo('/c/2', other).status, '別的 cid 的結果不算').to.equal(null)
+    const blankErr = { og: { cid: '6', isFetching: false, data: [], oginfo: {}, errors: '' } }
+    expect(pageSeo('/c/6', blankErr).status, '錯誤訊息空字串、oginfo 沒有 cid → 不判 404').to.equal(null)
     const has = { og: { cid: '7', isFetching: false, data: [{ id: 'x' }], oginfo: { cid: '7', ocname: '某教會' }, errors: {} } }
     expect(pageSeo('/c/7', has).status).to.equal(null)
     expect(pageSeo('/c/7', has).canonical).to.equal(SITE_BASE + '/c/7')
+  })
+  it('分類頁前導零 /w/cprop/01、/w/cprop/007 → 404', function () {
+    for (const p of ['/w/cprop/01', '/w/cprop/007', '/w/cprop/010']) expect(pageSeo(p, {}).status, p).to.equal(404)
+  })
+  it('/HOME/foo、/home/foo 不先轉 /home/foo（normalizedPath 回 null，交給 404）', function () {
+    for (const p of ['/HOME/foo', '/Home/x/y', '/home/foo']) expect(normalizedPath(p), p).to.equal(null)
   })
   it('功能頁 noindex、沒有 canonical、仍是 200', function () {
     for (const p of ['/login', '/signup', '/logout', '/search', '/twb/login']) {

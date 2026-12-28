@@ -362,7 +362,8 @@ export function llmsTxt (upcoming) {
 // - /home 跟 / 是同一頁 → 一律 301 到 /
 // - 路由是大小寫不分的（/W/…、/C/…、/HOME 都進得去），canonical 又照抄網址 → 大寫的路由字 301 到小寫
 //   只改「路由字」（w、c、cal、cprop…），不動活動代碼：/w/d5eG9tdj 的代碼分大小寫（/w/D5EG9TDJ 是另一則／404）
-const ROUTE_HEADS = ['home', 'search', 'nearby', 'login', 'logout', 'signup', 'w', 'post', 'manage', 'password', 'c', 'twb', 'sync']
+// 不放 'home'：/home、/HOME 上面那行已轉 /；/HOME/foo 這種無效路徑直接 404，不先轉一次 /home/foo（小雙 12/28 建議 2）
+const ROUTE_HEADS = ['search', 'nearby', 'login', 'logout', 'signup', 'w', 'post', 'manage', 'password', 'c', 'twb', 'sync']
 const W_WORDS = ['today', 'cal', 'cprop']
 const POST_WORDS = ['edit', 'ring']
 const FIXED_PAIRS = { twb: 'login', sync: 'token' }
@@ -412,7 +413,8 @@ export function pageSeo (pathname, state, opts) {
   // 分類頁只有 1～10：/w/cprop/11、/w/cprop/0、/w/cprop/abc 原本 200 空頁（軟 404）→ 404＋noindex
   const c = /^\/w\/cprop\/([^/]+)\/?$/.exec(pathname || '')
   if (c) {
-    if (/^\d+$/.test(c[1]) && Number(c[1]) > 0 && propName(c[1])) {
+    // 不收前導零：/w/cprop/01 跟 /w/cprop/1 是同一頁，canonical 會不一致 → 直接 404（小雙 12/28 建議 3）
+    if (/^[1-9]\d*$/.test(c[1]) && propName(c[1])) {
       out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
       return out
     }
@@ -423,10 +425,11 @@ export function pageSeo (pathname, state, opts) {
   }
   // 機構頁 /c/:cid：API 讀完、這個機構一則公開活動都沒有（含不是數字的 cid）→ 404＋noindex
   // 只看「讀完而且是這個 cid」的結果；讀取失敗（errors）照舊，不因一時故障判 404
+  // API 正常回空一定帶 oginfo: { cid }：要求 oginfo.cid 對得上，錯誤訊息是空字串時（errors 判不出來）也不會誤判 404（小雙 12/28 建議 1）
   const o = /^\/c\/([^/]+)\/?$/.exec(pathname || '')
   const og = state && state.og
   if (o && og && String(og.cid) === o[1] && og.isFetching === false && Array.isArray(og.data) && og.data.length === 0 &&
-      og.oginfo && !og.oginfo.ocname && !(og.errors && Object.keys(og.errors).length)) {
+      og.oginfo && String(og.oginfo.cid) === o[1] && !og.oginfo.ocname && !(og.errors && Object.keys(og.errors).length)) {
     out.canonical = null
     out.robots = 'noindex'
     out.status = 404
