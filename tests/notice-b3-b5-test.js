@@ -119,7 +119,8 @@ describe('B3／B5：整頁（真的 API＋appView）', function () {
 
   it('B3：正常頁不受影響（首頁、行事曆、今日、分類、附近、存在的活動都 200、沒有 noindex）', function *() {
     const p = yield* post({})
-    const urls = ['/', '/home', '/w/cal', '/w/today', '/w/cprop', '/w/cprop/1', '/nearby', '/search', '/w/' + hashids.encode(p.id)]
+    // /home 12/28 起 301 到 /、/search 12/28 起 noindex（gsc-duplicate-pages-test.js），不在這裡驗
+    const urls = ['/', '/w/cal', '/w/today', '/w/cprop', '/w/cprop/1', '/nearby', '/w/' + hashids.encode(p.id)]
     for (const u of urls) {
       const res = yield call(supertest(server).get(u))
       expect(res.status, u).to.equal(200)
