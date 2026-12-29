@@ -60,7 +60,8 @@ exports.load = function *(hid) {
       required: true,
       include: [{
         model: UserInfo,
-        attributes: ['ocname', 'cid'],
+        // url：活動頁 JSON-LD organizer.url（主辦單位就是會員資料的機構、又沒有名錄 cid 時用；GSC 12/25）
+        attributes: ['ocname', 'cid', 'url'],
         required: false
       }]
     }],

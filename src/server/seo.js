@@ -1,7 +1,7 @@
 // 搜尋引擎／AI 摘要用的頁面資訊（Asana 1221670809534644、1221697768357836，2026-12）
 // 只放純函式：appView.js 算 canonical、description、JSON-LD、標題；/sitemap.xml、/llms.txt 的內容。
 import hashids from 'src/shared/utils/hashids-plus'
-import { eventFacts, taipeiDate, parseDate, PROP_KEYS } from 'src/shared/utils/event-facts'
+import { eventFacts, taipeiDate, parseDate, isHttpUrl, PROP_KEYS } from 'src/shared/utils/event-facts'
 import zhHant from 'src/shared/i18n/zh-hant-tw'
 
 // 主站網址：canonical 與 sitemap 一律用這個（events.zh.church 的 robots.txt 也指向這裡的 sitemap）
@@ -137,6 +137,13 @@ export function organizerDisplayName (name) {
   return cut || n
 }
 
+// 地點欄填的是「線上」「Zoom」這種、又沒有地址 → 其實是線上活動，不是實體 Place（GSC 12/25「address 欄位未填（位於 location）」）
+const ONLINE_PLACE = /^(?:線上|網上|在線|視訊|直播|online|zoom|google\s*meet|microsoft\s*teams|teams|webex|youtube)/i
+
+function trimmed (v) {
+  return typeof v === 'string' ? v.trim() : ''
+}
+
 // 活動頁的 schema.org Event。必要欄位（name、startDate）缺就回 null，不輸出半套
 // post 是 /api/v1/posts/:hid 回的樣子：id 已經是編過的 hid 字串、發布者名稱是攤平的 'user.name'
 // 時間：資料庫只有日期（台北午夜）；內文「時間：」讀得準（單日、UTC+8 地區）才給 "2026-12-27T19:30+08:00"，否則只給日期
@@ -161,26 +168,31 @@ export function eventJsonLd (post) {
 
   const hasGeo = typeof post.lat === 'number' && typeof post.lng === 'number' &&
     isFinite(post.lat) && isFinite(post.lng)
-  const address = clean({
-    '@type': 'PostalAddress',
-    streetAddress: post.address,
-    addressLocality: post.city,
-    postalCode: post.zipcode,
-    addressCountry: countryCode(post.country)
-  })
+  const placeName = trimmed(post.place)
+  const street = trimmed(post.address)
+  const onlinePlace = !street && ONLINE_PLACE.test(placeName)
+  const link = isHttpUrl(post.url) ? post.url.trim() : null
   let location = null
   let mode = null
-  if (post.place || post.address) {
+  if ((placeName || street) && !onlinePlace) {
+    // Place 一定帶 address（Google 活動複合式結果的 Place 必填 address；GSC 12/25 Asana 1221785945751240）
+    // 沒填地址欄時 streetAddress 用地點名稱（站上多數只填地點欄，例「台北靈糧堂」），Google 會再對照 locality／country
     location = clean({
       '@type': 'Place',
-      name: post.place || post.address,
-      address: Object.keys(address).length > 1 ? address : null,
+      name: placeName || street,
+      address: clean({
+        '@type': 'PostalAddress',
+        streetAddress: street || placeName,
+        addressLocality: trimmed(post.city),
+        postalCode: typeof post.zipcode === 'number' ? String(post.zipcode) : trimmed(post.zipcode),
+        addressCountry: countryCode(post.country)
+      }),
       geo: hasGeo ? { '@type': 'GeoCoordinates', latitude: post.lat, longitude: post.lng } : null
     })
     mode = 'https://schema.org/OfflineEventAttendanceMode'
-  } else if (post.url && /^https?:\/\//i.test(post.url)) {
-    // 沒有實體地點、有活動連結 → 當線上活動
-    location = { '@type': 'VirtualLocation', url: post.url }
+  } else if (link || (onlinePlace && facts.registerUrl)) {
+    // 沒有實體地點（或地點寫「線上」）、有活動連結 → 線上活動；地點寫線上但沒填活動連結 → 用內文的報名網址
+    location = { '@type': 'VirtualLocation', url: link || facts.registerUrl }
     mode = 'https://schema.org/OnlineEventAttendanceMode'
   }
   // location 是 Google 活動複合式結果的必填欄位：地點、連結都沒有就整段不出
@@ -206,6 +218,15 @@ export function eventJsonLd (post) {
   // （Search Console 12/22「url 欄位未填（位於 organizer）」1,356 項；Asana 1221744679968056）
   // 會員資料的 'user.usersInfo.cid' 經 hashids.encodeJson 會被編成 hid，不能直接放網址，所以只用 post.cid
   const cid = organizerRaw && organizerRaw === post.ocname ? churchId(post.cid) : null
+  // 沒有名錄 cid、主辦單位就是發布者會員資料的機構 → 用會員資料填的機構網址（'user.usersInfo.url'，只收 http/https）
+  // （GSC 12/25「url 欄位未填（位於 organizer）」，Asana 1221706215057959）
+  const memberOrg = trimmed(post['user.usersInfo.ocname'])
+  const memberUrl = trimmed(post['user.usersInfo.url'])
+  let organizerUrl = null
+  if (cid) organizerUrl = canonicalUrl('/c/' + cid)
+  else if (organizerRaw && memberOrg && organizerRaw.trim() === memberOrg && isHttpUrl(memberUrl)) organizerUrl = memberUrl
+  // performer：內文「講員：」讀得出名字才給（一位給物件、多位給陣列）；讀不到就不出
+  const performers = (facts.performers || []).map((name) => ({ '@type': 'Person', name }))
   return clean({
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -218,8 +239,9 @@ export function eventJsonLd (post) {
     image: images,
     description: summary(post.content, 300) || null,
     offers,
+    performer: performers.length > 1 ? performers : (performers[0] || null),
     organizer: organizerName
-      ? clean({ '@type': 'Organization', name: organizerName, url: cid ? canonicalUrl('/c/' + cid) : null })
+      ? clean({ '@type': 'Organization', name: organizerName, url: organizerUrl })
       : null,
     url
   })
