@@ -241,3 +241,18 @@ describe('applyOrganiser：cid／ocname／contact 一律用主辦單位的', fun
     expect(body).to.deep.equal({ address: ' a ', cid: 1 })
   })
 })
+
+// 小雙 12/29 PR #48 審查附註：刊登端現在可以直接送 country，免費活動配幣別時不能拿到原型上的鍵
+describe('eventFacts 免費活動幣別不吃原型鍵（country 由刊登端填）', function () {
+  const { eventFacts } = require('src/shared/utils/event-facts')
+  const base = { content: '費用：免費', startDate: '2027-01-10T02:00:00.000Z', endDate: '2027-01-10T04:00:00.000Z' }
+  it('country=toString → offerCurrency null（不是函式）', function () {
+    expect(eventFacts(Object.assign({}, base, { country: 'toString' })).offerCurrency).to.equal(null)
+  })
+  it('country=__proto__ → offerCurrency null', function () {
+    expect(eventFacts(Object.assign({}, base, { country: '__proto__' })).offerCurrency).to.equal(null)
+  })
+  it('country=香港 → HKD（正常國名照舊）', function () {
+    expect(eventFacts(Object.assign({}, base, { country: '香港' })).offerCurrency).to.equal('HKD')
+  })
+})
