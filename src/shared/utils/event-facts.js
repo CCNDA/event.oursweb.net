@@ -25,14 +25,17 @@ export function contentLines (content) {
 // 標籤行：行首可以有幾個符號／emoji（•、▪️、⏰、【）＋可選的前綴詞（活動、課程…）＋標籤，
 // 後面接「】或 ]（冒號可省）」或「冒號」。站上最常見的是「【時間】14:00–16:00」，括號後沒有冒號（小布 12/22 複測）
 const LEAD = '^[^\\u4e00-\\u9fffA-Za-z0-9]{0,6}'
-function labelRe (prefixes, label) {
-  return new RegExp(LEAD + '(?:' + prefixes + ')?' + label + '(?:[】\\]]\\s*[：:]?|\\s*[：:])\\s*(.*)$')
+function labelRe (prefixes, label, lead) {
+  return new RegExp((lead || LEAD) + '(?:' + prefixes + ')?' + label + '(?:[】\\]]\\s*[：:]?|\\s*[：:])\\s*(.*)$')
 }
 const RE = {
   time: labelRe('活動|聚會|課程|上課|場次|集合', '時間'),
   fee: labelRe('活動|課程|報名|參加', '費用'),
   audience: labelRe('活動|招生|報名|參加|適合|課程', '對象'),
-  register: labelRe('網上|線上|網路|查詢及|詳情及', '報名')
+  register: labelRe('網上|線上|網路|查詢及|詳情及', '報名'),
+  // 講員（JSON-LD performer 用；GSC 12/25「performer 欄位未填」，Asana 1221706215057959）
+  // 行首符號放寬到 12 個 UTF-16 單位：真資料有「👨🏻‍💼 講師：」（膚色＋ZWJ 組合 emoji 就占 7 個）
+  speaker: labelRe('特別|特邀|邀請|專題|大會|培訓|分享', '(?:講員|講師|主講人|主講|講者|嘉賓|主領)', '^[^\u4e00-\u9fffA-Za-z0-9]{0,12}')
 }
 const URL_RE = /https?:\/\/[^\s<>"'，。；、）)】」』》！!]+/
 
@@ -67,8 +70,11 @@ export function isHttpUrl (u) {
 
 // 這些國家／地區用 UTC+8，內文寫的「晚上 7:00」才能放心加 +08:00
 const UTC8 = ['台灣', '臺灣', '香港', '澳門', '馬來西亞', '新加坡', '中國', '中國大陸']
+// 免費活動的 offers 要配幣別（Google：price 要有 priceCurrency）；只用在 free，金額的幣別仍照 parseFee 的規則
 const CURRENCY_BY_COUNTRY = {
-  台灣: 'TWD', 臺灣: 'TWD', 香港: 'HKD', 澳門: 'MOP', 馬來西亞: 'MYR', 新加坡: 'SGD', 美國: 'USD'
+  台灣: 'TWD', 臺灣: 'TWD', 香港: 'HKD', 澳門: 'MOP', 馬來西亞: 'MYR', 新加坡: 'SGD', 美國: 'USD',
+  中國: 'CNY', 中國大陸: 'CNY', 加拿大: 'CAD', 澳洲: 'AUD', 紐西蘭: 'NZD', 日本: 'JPY', 韓國: 'KRW',
+  英國: 'GBP', 印尼: 'IDR', 菲律賓: 'PHP', 泰國: 'THB', 越南: 'VND'
 }
 
 // 解日期：Date、ISO、SQLite 的 "2026-12-24 11:00:00.000 +00:00" 都收
@@ -216,6 +222,23 @@ export function parseFee (text, country) {
   return { price: values[0], currency: curs[0] }
 }
 
+// 「講員：」那行 → ['王大明牧師', '李小華傳道']；看不準就 null（寧可不給、不給錯的）
+// 括號裡的頭銜／單位拿掉；用 、，,／/；; 分開；整行太長、像句子、有網址或冒號（同一行還接別的欄位）、還沒定（待定、另行公布）都不給
+const SPEAKER_TBD = /待定|未定|另行公[布佈告]|敬請期待|稍後公[布佈告]|TBA|TBD/i
+export function parsePerformers (text) {
+  if (typeof text !== 'string') return null
+  const t = text.trim()
+  if (!t || Array.from(t).length > 80 || /https?:\/\/|[。！？!?：:]/.test(t) || SPEAKER_TBD.test(t)) return null
+  const names = t
+    .replace(/（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]/g, ' ')
+    .split(/[、，,／/；;]/)
+    .map((n) => n.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+  if (!names.length || names.length > 6) return null
+  if (names.some((n) => Array.from(n).length > 30 || /^\d+$/.test(n))) return null
+  return names.filter((n, i, arr) => arr.indexOf(n) === i)
+}
+
 // 整理一則活動的重點：給 JSON-LD 與畫面共用
 // post：/api/v1/posts/:hid 回的樣子（startDate ISO、fee、place、address、country、url、content）
 export function eventFacts (post) {
@@ -248,6 +271,7 @@ export function eventFacts (post) {
     if (timeText) when += '；' + cut(timeText, 60)
   }
 
+  const performers = parsePerformers(findLabeled(lines, RE.speaker))
   const registerUrl = findRegisterUrl(lines)
   const link = isHttpUrl(post.url) ? post.url.trim() : null
 
@@ -257,6 +281,8 @@ export function eventFacts (post) {
     clock,
     fee,
     offerCurrency,
+    performers,
+    registerUrl,
     rows: [
       ['時間', when],
       ['地點', where ? cut(where, 120) : null],
