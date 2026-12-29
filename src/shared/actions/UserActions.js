@@ -19,7 +19,7 @@ import { isEmpty, isNumber, isNull, mapValues, omit } from 'lodash'
 async function update (form, token) {
   return new Promise((resolve, reject) => {
     const user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     const userId = user.id
     request
       .put('/api/v1/users/' + userId)
@@ -39,7 +39,7 @@ async function update (form, token) {
 async function get (token) {
   return new Promise((resolve, reject) => {
     const user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     const userId = user.id
     request
       .get(LOCAL_PATH + '/api/v1/usersinfo/' + userId)
@@ -73,7 +73,7 @@ async function fetchOgInfo (cid) {
 async function updateInfo (form, token) {
   return new Promise((resolve, reject) => {
     const user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     const userId = user.id
     request
       .put('/api/v1/usersinfo/' + userId)

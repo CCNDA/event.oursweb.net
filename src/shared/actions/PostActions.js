@@ -51,7 +51,7 @@ async function create ({ token, value, regValue, upload, map, ocname }) {
   let _upload = compact(upload)
   return new Promise((resolve, reject) => {
     let user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     let _form = clone(value)
     _form.uid = user.id
     _form.startDate = moment(_form.startDate).valueOf()
@@ -85,7 +85,7 @@ async function update ({ token, id, value, regValue, upload, map, ocname }) {
   let _upload = compact(upload)
   return new Promise((resolve, reject) => {
     let user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     let _form = clone(value)
     _form.uid = user.id
     _form.startDate = moment(_form.startDate).valueOf()
@@ -118,7 +118,7 @@ async function update ({ token, id, value, regValue, upload, map, ocname }) {
 async function destroy ({ token, id }) {
   return new Promise((resolve, reject) => {
     let user = jwtDecode(token)
-    if (!user.id) reject('invalid token')
+    if (!user.id) return reject('invalid token')
     request
       .del('/api/v1/posts/' + id)
       .set('Accept', 'application/json')
