@@ -16,6 +16,62 @@ const Post = db.posts
 const UsersInfo = db.usersInfo
 const Location = db.locations
 
+// 活動地點欄（Asana 1221892712321486）：發文者可以自己填活動地址，不再一律被主辦單位地址蓋掉。
+// 長度上限都在資料庫欄位內（posts.address／zipcode 是 TEXT，city／country 是 VARCHAR 255）。
+export const VENUE_RULES = {
+  address: { type: 'string', required: false, allowEmpty: true, max: 200 },
+  city: { type: 'string', required: false, allowEmpty: true, max: 50 },
+  zipcode: { type: 'string', required: false, allowEmpty: true, max: 20 },
+  country: { type: 'string', required: false, allowEmpty: true, max: 50 }
+}
+
+function trimmedOrNull (v) {
+  const s = typeof v === 'string' ? v.trim() : ''
+  return s || null
+}
+
+// org：主辦單位資料 { cid, ocname, contact, zipcode, country, city, address }
+// cid／ocname／contact 一律用主辦單位的。
+// 發文者送了非空的地址 → 地址、城市、郵遞區號用發文者的（沒填就是 null，不混主辦單位的），國家沒填才用主辦單位的；
+// 沒送地址（或只有空白）→ 跟以前一樣，四欄全用主辦單位的。
+// 先讀完 org 再動 body：org 是 null（查不到會員資料）時在這裡就丟錯，body 保持原樣（跟以前一樣）。
+export function applyOrganiser (body, org) {
+  const { cid, ocname, contact, zipcode, country, city, address } = org
+  const venueAddress = trimmedOrNull(body.address)
+  body.cid = cid
+  body.ocname = ocname
+  body.contact = contact
+  if (venueAddress) {
+    body.address = venueAddress
+    body.city = trimmedOrNull(body.city)
+    body.zipcode = trimmedOrNull(body.zipcode)
+    body.country = trimmedOrNull(body.country) || country
+  } else {
+    body.address = address
+    body.city = city
+    body.zipcode = zipcode
+    body.country = country
+  }
+}
+
+// 主辦單位：有 ocname 查教會名錄，沒有就用 uid 的會員資料。查不到照舊不擋發文（錯誤吞掉）。
+function *fillOrganiser (body, uid) {
+  try {
+    let org
+    if (body.ocname) {
+      const o = isNumber(body.ocname)
+        ? yield fetchOrgDataByCid(body.ocname)
+        : yield fetchOrgData(body.ocname)
+      org = { cid: o.oid, ocname: o.ocname, contact: o.cname, zipcode: o.zipcode, country: o.country, city: o.city, address: o.address }
+    } else {
+      org = yield UsersInfo.load(uid)
+    }
+    applyOrganiser(body, org)
+  } catch (err) {
+    debug('dev')('organiser lookup failed')
+  }
+}
+
 /* eslint-disable max-len */
 export default new Resource('posts', {
   // GET /posts
@@ -89,7 +145,8 @@ export default new Resource('posts', {
         required: false,
         type: 'url'
       },
-      ocname: { type: 'string', required: false, allowEmpty: true }
+      ocname: { type: 'string', required: false, allowEmpty: true },
+      ...VENUE_RULES
     }
     const errors = validate(rule, body)
     if (errors) {
@@ -121,39 +178,7 @@ export default new Resource('posts', {
 
       body.file = JSON.stringify(body.file)
 
-      let error
-      if (body.ocname) {
-        try {
-          let org = {}
-          if (isNumber(body.ocname)) {
-            org = yield fetchOrgDataByCid(body.ocname)
-          } else {
-            org = yield fetchOrgData(body.ocname)
-          }
-          body.cid = org.oid
-          body.ocname = org.ocname
-          body.zipcode = org.zipcode
-          body.contact = org.cname
-          body.country = org.country
-          body.city = org.city
-          body.address = org.address
-        } catch (err) {
-          error = err
-        }
-      } else {
-        try {
-          const userinfo = yield UsersInfo.load(+this.user.id)
-          body.cid = userinfo.cid
-          body.ocname = userinfo.ocname
-          body.zipcode = userinfo.zipcode
-          body.contact = userinfo.contact
-          body.country = userinfo.country
-          body.city = userinfo.city
-          body.address = userinfo.address
-        } catch (err) {
-          error = err
-        }
-      }
+      yield* fillOrganiser(body, +this.user.id)
 
       const post = yield Post.create(body)
 
@@ -224,7 +249,8 @@ export default new Resource('posts', {
         required: false,
         type: 'url'
       },
-      ocname: { type: 'string', required: false, allowEmpty: true }
+      ocname: { type: 'string', required: false, allowEmpty: true },
+      ...VENUE_RULES
     }
     const errors = validate(rule, body)
     if (errors) {
@@ -261,40 +287,7 @@ export default new Resource('posts', {
 
       body.file = JSON.stringify(body.file)
 
-      let error
-
-      if (body.ocname) {
-        try {
-          let org = {}
-          if (isNumber(body.ocname)) {
-            org = yield fetchOrgDataByCid(body.ocname)
-          } else {
-            org = yield fetchOrgData(body.ocname)
-          }
-          body.cid = org.oid
-          body.ocname = org.ocname
-          body.zipcode = org.zipcode
-          body.contact = org.cname
-          body.country = org.country
-          body.city = org.city
-          body.address = org.address
-        } catch (err) {
-          error = err
-        }
-      } else {
-        try {
-          const userinfo = yield UsersInfo.load(body.uid)
-          body.cid = userinfo.cid
-          body.ocname = userinfo.ocname
-          body.zipcode = userinfo.zipcode
-          body.contact = userinfo.contact
-          body.country = userinfo.country
-          body.city = userinfo.city
-          body.address = userinfo.address
-        } catch (err) {
-          error = err
-        }
-      }
+      yield* fillOrganiser(body, body.uid)
 
       const post = yield Post.update(this.params.post, body)
 
