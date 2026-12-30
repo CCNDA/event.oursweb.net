@@ -37,6 +37,12 @@ function blankOr (v, saved) {
   return saved ? '' : null
 }
 
+// 主辦單位／資料庫的值原樣用；是 null 而且是修改 → 空字串（同上，omitNull 會讓 null 留下舊值）
+function valueOrBlank (v, saved) {
+  if (v != null) return v
+  return saved ? '' : null
+}
+
 // 名錄機構（cid 是正數）比 cid；不在名錄裡的（cid 是 null 或 0）比主辦名稱；一邊有名錄一邊沒有 → 當作換了主辦
 function directoryCid (v) {
   return v != null && Number(v) > 0 ? String(v) : null
@@ -70,17 +76,17 @@ export function applyOrganiser (body, org, saved) {
     body.address = venueAddress
     body.city = blankOr(body.city, saved)
     body.zipcode = blankOr(body.zipcode, saved)
-    body.country = trimmedOrNull(body.country) || country
+    body.country = trimmedOrNull(body.country) || valueOrBlank(country, saved)
   } else if (saved && body.address == null && trimmedOrNull(saved.address) && sameOrganiser(saved, cid, ocname)) {
     body.address = saved.address
     body.city = body.city == null ? saved.city : blankOr(body.city, saved)
     body.zipcode = body.zipcode == null ? saved.zipcode : blankOr(body.zipcode, saved)
-    body.country = body.country == null ? (saved.country || country) : (trimmedOrNull(body.country) || saved.country || country)
+    body.country = valueOrBlank(body.country == null ? (saved.country || country) : (trimmedOrNull(body.country) || saved.country || country), saved)
   } else {
-    body.address = address
-    body.city = city
-    body.zipcode = zipcode
-    body.country = country
+    body.address = valueOrBlank(address, saved)
+    body.city = valueOrBlank(city, saved)
+    body.zipcode = valueOrBlank(zipcode, saved)
+    body.country = valueOrBlank(country, saved)
   }
 }
 
@@ -95,7 +101,7 @@ export function keepSavedOrganiser (body, saved) {
     body.address = venueAddress
     body.city = blankOr(body.city, saved)
     body.zipcode = blankOr(body.zipcode, saved)
-    body.country = trimmedOrNull(body.country) || saved.country
+    body.country = trimmedOrNull(body.country) || valueOrBlank(saved.country, saved)
   } else {
     body.address = saved.address
     body.city = saved.city
@@ -121,6 +127,8 @@ function *fillOrganiser (body, uid, saved) {
   } catch (err) {
     debug('dev')('organiser lookup failed: ' + ((err && err.message) || err))
     if (saved) keepSavedOrganiser(body, saved)
+    // 新增時查不到：刊登端帶的 cid 沒核實，不存（不然可以把活動掛到任何名錄教會底下）；ocname 照舊存刊登端填的
+    else delete body.cid
   }
 }
 

@@ -285,6 +285,26 @@ describe('發文的活動地點：送了地址就用發文者的', function () {
     expect(r.country).to.equal(ORG.country)
   })
 
+  it('修改：清回主辦地址、主辦的郵遞區號是空的 → 郵遞區號變空，不留原本地點的', function *() {
+    yield models.usersInfo.update({ zipcode: null }, { where: { uid: member.id }, omitNull: false })
+    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' })
+    const saved = yield* onlyRow()
+    expect(saved.zipcode).to.equal('000')
+    const res = yield* update(saved.id, { address: '' })
+    expect(res.status).to.equal(201)
+    const r = yield* row(saved.id)
+    expect(r.address).to.equal(ORG.address)
+    expect(r.city).to.equal(ORG.city)
+    expect(r.zipcode).to.equal('')
+  })
+
+  it('新增：主辦查不到時不存刊登端帶的 cid', function *() {
+    const res = yield* create({ ocname: 'zz不存在機構probe9x7', cid: 4321 })
+    expect(res.status).to.equal(201)
+    const r = yield* onlyRow()
+    expect(r.cid).to.equal(null)
+  })
+
   it('修改：地址超過 200 字 → 驗證錯誤，原資料不變', function *() {
     yield* create()
     const saved = yield* onlyRow()
