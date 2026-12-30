@@ -30,6 +30,13 @@ function trimmedOrNull (v) {
   return s || null
 }
 
+// 沒填的地點欄：新增時是 null；修改時要寫空字串，因為 config/sequelize 設了 omitNull，null 不會寫進資料庫、會留下舊值
+function blankOr (v, saved) {
+  const s = trimmedOrNull(v)
+  if (s) return s
+  return saved ? '' : null
+}
+
 // 名錄機構（cid 是正數）比 cid；不在名錄裡的（cid 是 null 或 0）比主辦名稱；一邊有名錄一邊沒有 → 當作換了主辦
 function directoryCid (v) {
   return v != null && Number(v) > 0 ? String(v) : null
@@ -46,7 +53,7 @@ function sameOrganiser (saved, cid, ocname) {
 
 // org：主辦單位資料 { cid, ocname, contact, zipcode, country, city, address }
 // cid／ocname／contact 一律用主辦單位的。
-// 發文者送了非空的地址 → 地址、城市、郵遞區號用發文者的（沒填就是 null，不混主辦單位的），國家沒填才用主辦單位的；
+// 發文者送了非空的地址 → 地址、城市、郵遞區號用發文者的（沒填就是空的：新增 null、修改空字串，不混主辦單位的），國家沒填才用主辦單位的；
 // 修改時根本沒送 address（前台編輯表單沒有地址欄）、主辦單位沒換、資料庫原本有地址 → 保留資料庫現有的地點，不蓋回主辦單位的
 // （不然 API 設好的活動地點，同工在前台改一次標題就被洗掉；PR #48 自動審查第①點）。
 // 這時有送 city／zipcode／country 的照送的（去頭尾空白），沒送的才用資料庫原本的。
@@ -61,13 +68,13 @@ export function applyOrganiser (body, org, saved) {
   body.contact = contact
   if (venueAddress) {
     body.address = venueAddress
-    body.city = trimmedOrNull(body.city)
-    body.zipcode = trimmedOrNull(body.zipcode)
+    body.city = blankOr(body.city, saved)
+    body.zipcode = blankOr(body.zipcode, saved)
     body.country = trimmedOrNull(body.country) || country
   } else if (saved && body.address == null && trimmedOrNull(saved.address) && sameOrganiser(saved, cid, ocname)) {
     body.address = saved.address
-    body.city = body.city == null ? saved.city : trimmedOrNull(body.city)
-    body.zipcode = body.zipcode == null ? saved.zipcode : trimmedOrNull(body.zipcode)
+    body.city = body.city == null ? saved.city : blankOr(body.city, saved)
+    body.zipcode = body.zipcode == null ? saved.zipcode : blankOr(body.zipcode, saved)
     body.country = body.country == null ? (saved.country || country) : (trimmedOrNull(body.country) || saved.country || country)
   } else {
     body.address = address
@@ -77,7 +84,28 @@ export function applyOrganiser (body, org, saved) {
   }
 }
 
-// 主辦單位：有 ocname 查教會名錄，沒有就用 uid 的會員資料。查不到照舊不擋發文（錯誤吞掉）。
+// 修改時查不到主辦單位：不採用刊登端送來、沒核實的主辦（cid／ocname／contact 改回資料庫原本的），
+// 地點跟著原主辦：有送非空地址用送的，沒送就四欄都用資料庫原本的（不會變成「新主辦名稱＋舊主辦地址」）。
+export function keepSavedOrganiser (body, saved) {
+  body.cid = saved.cid
+  body.ocname = saved.ocname
+  body.contact = saved.contact
+  const venueAddress = trimmedOrNull(body.address)
+  if (venueAddress) {
+    body.address = venueAddress
+    body.city = blankOr(body.city, saved)
+    body.zipcode = blankOr(body.zipcode, saved)
+    body.country = trimmedOrNull(body.country) || saved.country
+  } else {
+    body.address = saved.address
+    body.city = saved.city
+    body.zipcode = saved.zipcode
+    body.country = saved.country
+  }
+}
+
+// 主辦單位：有 ocname 查教會名錄，沒有就用 uid 的會員資料。查不到照舊不擋發文（錯誤吞掉）；
+// 修改時查不到就維持原主辦與原地點（keepSavedOrganiser）。
 function *fillOrganiser (body, uid, saved) {
   try {
     let org
@@ -92,6 +120,7 @@ function *fillOrganiser (body, uid, saved) {
     applyOrganiser(body, org, saved)
   } catch (err) {
     debug('dev')('organiser lookup failed: ' + ((err && err.message) || err))
+    if (saved) keepSavedOrganiser(body, saved)
   }
 }
 

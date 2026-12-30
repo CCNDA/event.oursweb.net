@@ -11,7 +11,7 @@ import jwtAuth from 'src/server/passport/local-jwt'
 import services from 'src/server/services'
 import jwtHelper from 'src/server/jwt-helper'
 import hashids from 'src/shared/utils/hashids-plus'
-import { applyOrganiser } from 'src/server/services/v1/posts'
+import { applyOrganiser, keepSavedOrganiser } from 'src/server/services/v1/posts'
 
 function buildApp () {
   const app = koa()
@@ -228,6 +228,19 @@ describe('發文的活動地點：送了地址就用發文者的', function () {
     expect(r.country).to.equal('香港')
   })
 
+  it('修改：只送地址 → 城市、郵遞區號變空的，不留主辦單位的（omitNull 不寫 null，所以寫空字串）', function *() {
+    yield* create({})
+    const saved = yield* onlyRow()
+    expectOrganiserVenue(saved)
+    const res = yield* update(saved.id, { address: '九龍塘某路1號' })
+    expect(res.status).to.equal(201)
+    const r = yield* row(saved.id)
+    expect(r.address).to.equal('九龍塘某路1號')
+    expect(r.city).to.equal('')
+    expect(r.zipcode).to.equal('')
+    expect(r.country).to.equal(ORG.country)
+  })
+
   it('修改：送 address 空字串 → 清回主辦單位的地點', function *() {
     yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣' })
     const saved = yield* onlyRow()
@@ -242,6 +255,34 @@ describe('發文的活動地點：送了地址就用發文者的', function () {
     const res = yield* update(saved.id, { address: '  ', city: '長沙灣' })
     expect(res.status).to.equal(201)
     expectOrganiserVenue(yield* row(saved.id))
+  })
+
+  // 換主辦但名錄查不到（church.oursweb.net 回 nodata 或連不上）：這兩則會真的打一次名錄查詢，用不可能存在的名稱
+  it('修改：換主辦但查不到、沒送地址 → 主辦與地點都維持原本的，不存沒核實的名稱和 cid', function *() {
+    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' })
+    const saved = yield* onlyRow()
+    const res = yield* update(saved.id, { title: '換主辦', ocname: 'zz不存在機構probe9x7', cid: 999 })
+    expect(res.status).to.equal(201)
+    const r = yield* row(saved.id)
+    expect(r.title).to.equal('換主辦')
+    expectOrganiserIdentity(r)
+    expect(r.address).to.equal('長沙灣永康街9號5樓')
+    expect(r.city).to.equal('長沙灣')
+    expect(r.zipcode).to.equal('000')
+    expect(r.country).to.equal('香港')
+  })
+
+  it('修改：換主辦但查不到、有送地址 → 主辦維持原本的，地點用送的', function *() {
+    yield* create({})
+    const saved = yield* onlyRow()
+    const res = yield* update(saved.id, { ocname: 'zz不存在機構probe9x7', address: ' 九龍塘某路1號 ', city: '九龍塘' })
+    expect(res.status).to.equal(201)
+    const r = yield* row(saved.id)
+    expectOrganiserIdentity(r)
+    expect(r.address).to.equal('九龍塘某路1號')
+    expect(r.city).to.equal('九龍塘')
+    expect(r.zipcode).to.equal('')
+    expect(r.country).to.equal(ORG.country)
   })
 
   it('修改：地址超過 200 字 → 驗證錯誤，原資料不變', function *() {
@@ -328,6 +369,21 @@ describe('applyOrganiser：cid／ocname／contact 一律用主辦單位的', fun
     const body = {}
     applyOrganiser(body, ORG, { address: '  ', city: 'x' })
     expect(body).to.deep.equal(ORG)
+  })
+
+  it('keepSavedOrganiser：沒送地址 → 主辦身分與四欄都用原本的', function () {
+    const saved = { cid: 4321, ocname: '屯門某教會', contact: '王小明', address: '甲', city: '乙', zipcode: '丙', country: '香港' }
+    const body = { ocname: '別間', cid: 999, contact: 'x' }
+    keepSavedOrganiser(body, saved)
+    expect(body).to.deep.equal({ cid: 4321, ocname: '屯門某教會', contact: '王小明', address: '甲', city: '乙', zipcode: '丙', country: '香港' })
+  })
+
+  it('keepSavedOrganiser：送空白地址也算沒送', function () {
+    const saved = { cid: null, ocname: '某團契', contact: null, address: '甲', city: null, zipcode: null, country: null }
+    const body = { ocname: '別間', address: '  ' }
+    keepSavedOrganiser(body, saved)
+    expect(body.ocname).to.equal('某團契')
+    expect(body.address).to.equal('甲')
   })
 
   it('查不到主辦單位（null）→ 丟錯、body 不動（呼叫端照舊吞掉）', function () {
