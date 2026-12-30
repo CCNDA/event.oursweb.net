@@ -103,10 +103,11 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 | 頁面 | 網址 | 預期 |
 |------|------|------|
 | 首頁 | `/` | 200；活動清單有出來；沒有空白區塊或錯誤訊息；開發者工具 Console 沒有紅字錯誤 |
-| 活動列表 | `/w/today`、`/search` | 200；列表有資料；捲動或換頁能載入下一批 |
+| 活動列表 | `/w/today` | 200；列表有資料；捲動能載入下一批。捲動對象是內層 `.ui.scrollable` 容器，不是 `window`（捲 `window` 不會載入），載入時會打 `/api/v1/posts?offset=20&limit=20`、`offset=40`… |
+| 搜尋 | `/search` | 200；不帶查詢只出少量幾筆（實測 2 筆），沒有換頁或捲動載入，這是正常的；搜尋框要點右上放大鏡圖示才出現 |
 | 行事曆 | `/w/cal` | 200；月曆有出來，當天有活動的日期點下去看得到活動 |
-| 單一活動 | `/w/<活動代碼>` | 200；標題、日期、地點、主辦單位、內文都正確；`<title>` 與 `og:title` 是活動名稱，不是 `undefined` |
-| 不存在的活動 | `/w/ZZZZZZZZ` | **404**（不可是 200 的空頁）；頁面原始碼有 `<meta name="robots" content="noindex" />` |
+| 單一活動 | `/w/<活動代碼>` | 200；標題、日期、地點、主辦單位、內文都正確；`<title>` 是「`<活動名稱>`｜活動訊息佈告」，`og:title` 是活動名稱本身，兩者都不是 `undefined` |
+| 不存在的活動 | `/w/ZZZZZZZZ` | **404**（不可是 200 的空頁）；頁面原始碼有 `<meta name="robots" content="noindex" />`。Console 會有 1 則主文件 404 的網路紅字，這是預期的，不算錯誤；JS 例外仍要是 0 |
 | 後台 | `/ring` | **只在測試站測**。用開發票上的測試帳號登入，能看到列表、能開編輯畫面；改過的功能實際操作一次 |
 | Sitemap | `/sitemap.xml` | 200；`Content-Type` 是 XML；內容是 sitemap 索引，列出的子檔（例如 `sitemap-events-1.xml`）逐一打開也是 200 |
 | robots | `/robots.txt` | 200；純文字；有 `Disallow: /ring`，有 `Sitemap:` 指向主站 sitemap |
@@ -123,8 +124,15 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
    - 測試站不能被 Google 讀取時，選「程式碼」分頁，把頁面原始碼整份貼進去測。
    - 上線後再用正式站網址測一次（這是 GET，可以）。
    - 預期：偵測到「活動」項目，**沒有錯誤**；警告逐條列在回報裡，說明是否可接受。
+   - **無頭或未登入 Google 的代理跑不了這個工具**：會跳「請登入帳戶」並出現 reCAPTCHA，不可繞過。
+     代理改為逐項核對第 1 點的 SSR JSON-LD：必填 `name`、`startDate`、`location`，
+     建議欄位 `endDate`、`eventStatus`、`eventAttendanceMode`、`image`、`description`、`organizer`、`offers`、`performer`，
+     列出缺哪幾個；回報寫「Rich Results Test：受阻，待已登入的人補跑」。
 3. 檢查 `<link rel="canonical">` 指向主站網址，`og:image`、`og:description` 有值。
 4. 至少測三種活動：一般實體活動、線上活動、資料不完整的活動（例如沒有結束時間）。
+   - 線上活動要有網址才會輸出 `VirtualLocation`；正式站現成的很少（標題寫「線上」但有填主辦單位地址的，輸出的是實體 `Place`）。
+     找不到現成的，就在測試站建一則「沒有地址、有網址」的活動來測。
+   - 地點與連結都沒有的活動，程式**刻意不輸出** `Event` JSON-LD（只剩 `BreadcrumbList` 等），這是預期行為，不算漏出。
 
 ## 四、XSS 修補
 
@@ -140,7 +148,7 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 
 1. **畫面**：字串原樣顯示成文字，`XSSCHK` 沒有變粗體，沒有出現破圖。
 2. **頁面原始碼**（檢視原始碼，伺服器輸出的 HTML）：看到的是跳脫後的 `&lt;b&gt;XSSCHK&lt;/b&gt;`，
-   或在 JSON 裡是 `<` 這類寫法；**不可**出現未跳脫的 `<img src=x onerror=` 或提早結束的 `</script>`。
+   或在 JSON 裡是 `\u003c` 這類寫法；**不可**出現未跳脫的 `<img src=x onerror=` 或提早結束的 `</script>`。
 3. **DOM**：開發者工具 Console 執行
    `document.querySelectorAll('img[src="x"]').length` 應為 `0`；
    `document.querySelectorAll('b').length` 不應因為這則活動而增加。
@@ -153,7 +161,11 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 ## 五、桌機與手機寬度、截圖
 
 - 每個改到的頁面截兩張：**桌機寬 1280px**、**手機寬 390px**（開發者工具裝置模式，或自動化工具設定 viewport）。
+- 截的是**視窗截圖**（viewport，1280×800、390×844），並附版面量測數字：
+  `innerWidth`、`document.documentElement.scrollWidth`、`scrollHeight`、破圖數。
 - 看三件事：版面沒有破掉、沒有出現橫向捲軸、按鈕與連結點得到。
+- 橫向捲軸用 `document.documentElement.scrollWidth <= innerWidth` 判斷。
+  **不要**掃元素的 `getBoundingClientRect().right`：本站有藏在畫面外的側選單（`bm-menu-wrap`、`bm-overlay`），掃元素會誤報溢出。
 - 改到畫面的，附改動前與改動後各一組。
 
 ### 截圖放哪裡
@@ -164,22 +176,24 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 ## 六、回報範本
 
 驗收結果照這個格式貼在開發票留言（PR 裡可貼同一份，但不放帳號與內部網址）。
-每項只能填「通過」「失敗」「不適用」，並附證據。
+每項只能填「通過」「失敗」「不適用」「受阻」（工具跑不了，寫原因與改用的驗法），並附證據。
+正式站唯讀比對時用同一份範本，把逐頁那段標成正式站，後台與 XSS 填不適用。
 
 ```
 驗收結果：<PR 編號或分支名>，<驗收日期>，<驗收者>
-環境：Node <版本>；測試站（網址見開發票）
+環境：Node <版本>；測試站（網址見開發票）／正式站唯讀 GET
 
 【本機測試】
 - 全部測試：<N> 通過／<N> 失敗
 - 失敗清單：<測試名稱>　原因：<已知環境因素／本次改動>
 - 改動前同一批失敗：是／否
 
-【測試站逐頁】
+【逐頁】（測試站／正式站唯讀，擇一）
 | 項目 | 網址 | 狀態碼 | 結果 | 證據 |
 |------|------|--------|------|------|
 | 首頁 | / | 200 | 通過 | 截圖 1、2 |
 | 列表 | /w/today | 200 | 通過 | |
+| 搜尋 | /search | 200 | 通過 | |
 | 行事曆 | /w/cal | 200 | 通過 | |
 | 單一活動 | /w/<代碼> | 200 | 通過 | title＝<活動名> |
 | 不存在活動 | /w/ZZZZZZZZ | 404 | 通過 | 有 noindex |
@@ -188,7 +202,10 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 | robots | /robots.txt | 200 | 通過 | |
 
 【SEO／JSON-LD】（沒改到填不適用）
-- Rich Results Test：錯誤 <N>，警告 <N>（逐條：…）
+- Rich Results Test：錯誤 <N>，警告 <N>（逐條：…）／受阻，待已登入的人補跑
+- 實體活動 /w/<代碼>：JSON 合法，必填缺 <…>，建議欄缺 <…>
+- 線上活動 /w/<代碼>：同上（找不到現成的寫明，改用測試站新建的那則）
+- 資料不完整 /w/<代碼>：同上
 
 【XSS】（沒改到填不適用）
 - 測的欄位：<…>
@@ -199,10 +216,10 @@ node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha
 - 測試活動已清除：是／否
 
 【寬度】
-- 1280px：通過／失敗（截圖 …）
-- 390px：通過／失敗（截圖 …）
+- 1280px：通過／失敗（截圖 …；innerWidth <N>、scrollWidth <N>、破圖 <N>）
+- 390px：通過／失敗（截圖 …；innerWidth <N>、scrollWidth <N>、破圖 <N>）
 
-【結論】可上線／不可上線，原因：…
+【結論】通過（可上線）／通過但附註（可上線，附註項逐條列出並說明合併前修或另開票）／不通過（不可上線），原因：…
 ```
 
 ## 不要做的事
