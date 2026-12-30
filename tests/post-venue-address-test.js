@@ -216,6 +216,18 @@ describe('發文的活動地點：送了地址就用發文者的', function () {
     expectOrganiserVenue(yield* row(saved.id))
   })
 
+  it('修改：沒送地址但送了城市 → 地址保留原本的，城市用送的', function *() {
+    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' })
+    const saved = yield* onlyRow()
+    const res = yield* update(saved.id, { city: ' 旺角 ' })
+    expect(res.status).to.equal(201)
+    const r = yield* row(saved.id)
+    expect(r.address).to.equal('長沙灣永康街9號5樓')
+    expect(r.city).to.equal('旺角')
+    expect(r.zipcode).to.equal('000')
+    expect(r.country).to.equal('香港')
+  })
+
   it('修改：送 address 空字串 → 清回主辦單位的地點', function *() {
     yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣' })
     const saved = yield* onlyRow()
@@ -257,14 +269,29 @@ describe('applyOrganiser：cid／ocname／contact 一律用主辦單位的', fun
   })
 
   it('修改時沒送地址、原本有地址 → 四欄用原本的；送 null 也算沒送', function () {
-    const saved = { address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' }
+    const saved = { cid: ORG.cid, address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' }
+    const venue = { address: saved.address, city: saved.city, zipcode: saved.zipcode, country: saved.country }
     let body = { contact: 'y' }
     applyOrganiser(body, ORG, saved)
     expect(body).to.include({ cid: ORG.cid, ocname: ORG.ocname, contact: ORG.contact })
-    expect(body).to.include(saved)
+    expect(body).to.include(venue)
     body = { address: null }
     applyOrganiser(body, ORG, saved)
-    expect(body).to.include(saved)
+    expect(body).to.include(venue)
+  })
+
+  it('修改時主辦單位換了（cid 不同）→ 地點用新主辦單位的，不留舊的', function () {
+    const saved = { cid: 1111, address: '舊主辦地址', city: '舊城', zipcode: '1', country: '台灣' }
+    const body = {}
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.deep.equal(ORG)
+  })
+
+  it('修改時沒送地址、只送國家 → 國家用送的，其他用原本的', function () {
+    const saved = { cid: ORG.cid, address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' }
+    const body = { country: ' 台灣 ' }
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.include({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '台灣' })
   })
 
   it('修改時原本地址是空的 → 用主辦單位的', function () {

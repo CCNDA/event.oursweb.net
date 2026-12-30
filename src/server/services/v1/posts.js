@@ -30,11 +30,17 @@ function trimmedOrNull (v) {
   return s || null
 }
 
+function sameOrganiser (saved, cid) {
+  return saved.cid != null && cid != null && String(saved.cid) === String(cid)
+}
+
 // org：主辦單位資料 { cid, ocname, contact, zipcode, country, city, address }
 // cid／ocname／contact 一律用主辦單位的。
 // 發文者送了非空的地址 → 地址、城市、郵遞區號用發文者的（沒填就是 null，不混主辦單位的），國家沒填才用主辦單位的；
-// 修改時根本沒送 address（前台編輯表單沒有地址欄）且資料庫原本有地址 → 四欄保留資料庫現有的，不蓋回主辦單位的
+// 修改時根本沒送 address（前台編輯表單沒有地址欄）、主辦單位沒換、資料庫原本有地址 → 保留資料庫現有的地點，不蓋回主辦單位的
 // （不然 API 設好的活動地點，同工在前台改一次標題就被洗掉；PR #48 自動審查第①點）。
+// 這時有送 city／zipcode／country 的照送的（去頭尾空白），沒送的才用資料庫原本的。
+// 主辦單位換了（cid 不同）→ 地點跟著換成新主辦單位的，不留舊主辦的地址。
 // 其他情況（新增沒送、送了空白字串）→ 跟以前一樣，四欄全用主辦單位的；要清回主辦地址就送 address: ''。
 // 先讀完 org 再動 body：org 是 null（查不到會員資料）時在這裡就丟錯，body 保持原樣（跟以前一樣）。
 export function applyOrganiser (body, org, saved) {
@@ -48,11 +54,11 @@ export function applyOrganiser (body, org, saved) {
     body.city = trimmedOrNull(body.city)
     body.zipcode = trimmedOrNull(body.zipcode)
     body.country = trimmedOrNull(body.country) || country
-  } else if (saved && body.address == null && trimmedOrNull(saved.address)) {
+  } else if (saved && body.address == null && trimmedOrNull(saved.address) && sameOrganiser(saved, cid)) {
     body.address = saved.address
-    body.city = saved.city
-    body.zipcode = saved.zipcode
-    body.country = saved.country
+    body.city = body.city == null ? saved.city : trimmedOrNull(body.city)
+    body.zipcode = body.zipcode == null ? saved.zipcode : trimmedOrNull(body.zipcode)
+    body.country = body.country == null ? saved.country : (trimmedOrNull(body.country) || saved.country)
   } else {
     body.address = address
     body.city = city
@@ -75,7 +81,7 @@ function *fillOrganiser (body, uid, saved) {
     }
     applyOrganiser(body, org, saved)
   } catch (err) {
-    debug('dev')('organiser lookup failed', err)
+    debug('dev')('organiser lookup failed: ' + (err && err.message))
   }
 }
 
