@@ -192,15 +192,36 @@ describe('發文的活動地點：送了地址就用發文者的', function () {
     expectOrganiserIdentity(r)
   })
 
-  it('修改：沒送地址 → 跟以前一樣蓋回主辦單位的（現在的編輯畫面不送地址）', function *() {
-    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣' })
+  it('修改：沒送地址（前台編輯畫面不送地址）→ 保留原本發文者填的地點，不蓋回主辦單位的', function *() {
+    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' })
     const saved = yield* onlyRow()
     expect(saved.address).to.equal('長沙灣永康街9號5樓')
-    const res = yield* update(saved.id)
+    const res = yield* update(saved.id, { title: '只改標題' })
     expect(res.status).to.equal(201)
     const r = yield* row(saved.id)
-    expectOrganiserVenue(r)
+    expect(r.title).to.equal('只改標題')
+    expect(r.address).to.equal('長沙灣永康街9號5樓')
+    expect(r.city).to.equal('長沙灣')
+    expect(r.zipcode).to.equal('000')
+    expect(r.country).to.equal('香港')
     expectOrganiserIdentity(r)
+  })
+
+  it('修改：沒送地址、原本就是主辦地址 → 還是主辦地址', function *() {
+    yield* create()
+    const saved = yield* onlyRow()
+    expectOrganiserVenue(saved)
+    const res = yield* update(saved.id, { title: '只改標題' })
+    expect(res.status).to.equal(201)
+    expectOrganiserVenue(yield* row(saved.id))
+  })
+
+  it('修改：送 address 空字串 → 清回主辦單位的地點', function *() {
+    yield* create({ address: '長沙灣永康街9號5樓', city: '長沙灣' })
+    const saved = yield* onlyRow()
+    const res = yield* update(saved.id, { address: '' })
+    expect(res.status).to.equal(201)
+    expectOrganiserVenue(yield* row(saved.id))
   })
 
   it('修改：地址只有空白 → 用主辦單位的', function *() {
@@ -232,6 +253,23 @@ describe('applyOrganiser：cid／ocname／contact 一律用主辦單位的', fun
   it('沒送地址：全部用主辦單位的', function () {
     const body = { city: '長沙灣', zipcode: '000', contact: 'y' }
     applyOrganiser(body, ORG)
+    expect(body).to.deep.equal(ORG)
+  })
+
+  it('修改時沒送地址、原本有地址 → 四欄用原本的；送 null 也算沒送', function () {
+    const saved = { address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' }
+    let body = { contact: 'y' }
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.include({ cid: ORG.cid, ocname: ORG.ocname, contact: ORG.contact })
+    expect(body).to.include(saved)
+    body = { address: null }
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.include(saved)
+  })
+
+  it('修改時原本地址是空的 → 用主辦單位的', function () {
+    const body = {}
+    applyOrganiser(body, ORG, { address: '  ', city: 'x' })
     expect(body).to.deep.equal(ORG)
   })
 

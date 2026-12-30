@@ -33,9 +33,11 @@ function trimmedOrNull (v) {
 // org：主辦單位資料 { cid, ocname, contact, zipcode, country, city, address }
 // cid／ocname／contact 一律用主辦單位的。
 // 發文者送了非空的地址 → 地址、城市、郵遞區號用發文者的（沒填就是 null，不混主辦單位的），國家沒填才用主辦單位的；
-// 沒送地址（或只有空白）→ 跟以前一樣，四欄全用主辦單位的。
+// 修改時根本沒送 address（前台編輯表單沒有地址欄）且資料庫原本有地址 → 四欄保留資料庫現有的，不蓋回主辦單位的
+// （不然 API 設好的活動地點，同工在前台改一次標題就被洗掉；PR #48 自動審查第①點）。
+// 其他情況（新增沒送、送了空白字串）→ 跟以前一樣，四欄全用主辦單位的；要清回主辦地址就送 address: ''。
 // 先讀完 org 再動 body：org 是 null（查不到會員資料）時在這裡就丟錯，body 保持原樣（跟以前一樣）。
-export function applyOrganiser (body, org) {
+export function applyOrganiser (body, org, saved) {
   const { cid, ocname, contact, zipcode, country, city, address } = org
   const venueAddress = trimmedOrNull(body.address)
   body.cid = cid
@@ -46,6 +48,11 @@ export function applyOrganiser (body, org) {
     body.city = trimmedOrNull(body.city)
     body.zipcode = trimmedOrNull(body.zipcode)
     body.country = trimmedOrNull(body.country) || country
+  } else if (saved && body.address == null && trimmedOrNull(saved.address)) {
+    body.address = saved.address
+    body.city = saved.city
+    body.zipcode = saved.zipcode
+    body.country = saved.country
   } else {
     body.address = address
     body.city = city
@@ -55,7 +62,7 @@ export function applyOrganiser (body, org) {
 }
 
 // 主辦單位：有 ocname 查教會名錄，沒有就用 uid 的會員資料。查不到照舊不擋發文（錯誤吞掉）。
-function *fillOrganiser (body, uid) {
+function *fillOrganiser (body, uid, saved) {
   try {
     let org
     if (body.ocname) {
@@ -66,9 +73,9 @@ function *fillOrganiser (body, uid) {
     } else {
       org = yield UsersInfo.load(uid)
     }
-    applyOrganiser(body, org)
+    applyOrganiser(body, org, saved)
   } catch (err) {
-    debug('dev')('organiser lookup failed')
+    debug('dev')('organiser lookup failed', err)
   }
 }
 
@@ -287,7 +294,7 @@ export default new Resource('posts', {
 
       body.file = JSON.stringify(body.file)
 
-      yield* fillOrganiser(body, body.uid)
+      yield* fillOrganiser(body, body.uid, saved)
 
       const post = yield Post.update(this.params.post, body)
 
