@@ -294,6 +294,36 @@ describe('applyOrganiser：cid／ocname／contact 一律用主辦單位的', fun
     expect(body).to.include({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '台灣' })
   })
 
+  it('不在名錄的主辦（雙方 cid 都是 null）、主辦名稱相同 → 保留原地點', function () {
+    const org = Object.assign({}, ORG, { cid: null })
+    const saved = { cid: null, ocname: ORG.ocname, address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' }
+    const body = {}
+    applyOrganiser(body, org, saved)
+    expect(body).to.include({ address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: '香港' })
+  })
+
+  it('不在名錄的主辦（雙方 cid 都是 0）、主辦名稱不同 → 改用新主辦的地點', function () {
+    const org = Object.assign({}, ORG, { cid: 0 })
+    const saved = { cid: 0, ocname: '別的機構', address: '舊地址', city: '舊城', zipcode: '1', country: '台灣' }
+    const body = {}
+    applyOrganiser(body, org, saved)
+    expect(body).to.deep.equal(org)
+  })
+
+  it('一邊在名錄一邊不在（cid 4321 對 null）→ 當作換主辦，用新主辦的地點', function () {
+    const saved = { cid: null, ocname: ORG.ocname, address: '舊地址', city: '舊城', zipcode: '1', country: '台灣' }
+    const body = {}
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.deep.equal(ORG)
+  })
+
+  it('保留原地點時原本國家是空的 → 國家補主辦單位的', function () {
+    const saved = { cid: ORG.cid, address: '長沙灣永康街9號5樓', city: '長沙灣', zipcode: '000', country: null }
+    const body = {}
+    applyOrganiser(body, ORG, saved)
+    expect(body).to.include({ address: '長沙灣永康街9號5樓', country: ORG.country })
+  })
+
   it('修改時原本地址是空的 → 用主辦單位的', function () {
     const body = {}
     applyOrganiser(body, ORG, { address: '  ', city: 'x' })

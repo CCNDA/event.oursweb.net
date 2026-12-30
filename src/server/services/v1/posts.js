@@ -30,8 +30,18 @@ function trimmedOrNull (v) {
   return s || null
 }
 
-function sameOrganiser (saved, cid) {
-  return saved.cid != null && cid != null && String(saved.cid) === String(cid)
+// 名錄機構（cid 是正數）比 cid；不在名錄裡的（cid 是 null 或 0）比主辦名稱；一邊有名錄一邊沒有 → 當作換了主辦
+function directoryCid (v) {
+  return v != null && Number(v) > 0 ? String(v) : null
+}
+
+function sameOrganiser (saved, cid, ocname) {
+  const a = directoryCid(saved.cid)
+  const b = directoryCid(cid)
+  if (a && b) return a === b
+  if (a || b) return false
+  const name = trimmedOrNull(saved.ocname)
+  return name != null && name === trimmedOrNull(ocname)
 }
 
 // org：主辦單位資料 { cid, ocname, contact, zipcode, country, city, address }
@@ -54,11 +64,11 @@ export function applyOrganiser (body, org, saved) {
     body.city = trimmedOrNull(body.city)
     body.zipcode = trimmedOrNull(body.zipcode)
     body.country = trimmedOrNull(body.country) || country
-  } else if (saved && body.address == null && trimmedOrNull(saved.address) && sameOrganiser(saved, cid)) {
+  } else if (saved && body.address == null && trimmedOrNull(saved.address) && sameOrganiser(saved, cid, ocname)) {
     body.address = saved.address
     body.city = body.city == null ? saved.city : trimmedOrNull(body.city)
     body.zipcode = body.zipcode == null ? saved.zipcode : trimmedOrNull(body.zipcode)
-    body.country = body.country == null ? saved.country : (trimmedOrNull(body.country) || saved.country)
+    body.country = body.country == null ? (saved.country || country) : (trimmedOrNull(body.country) || saved.country || country)
   } else {
     body.address = address
     body.city = city
@@ -81,7 +91,7 @@ function *fillOrganiser (body, uid, saved) {
     }
     applyOrganiser(body, org, saved)
   } catch (err) {
-    debug('dev')('organiser lookup failed: ' + (err && err.message))
+    debug('dev')('organiser lookup failed: ' + ((err && err.message) || err))
   }
 }
 
