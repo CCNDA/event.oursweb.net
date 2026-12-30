@@ -59,6 +59,42 @@ NODE_ENV=test node_modules/.bin/mocha --harmony --timeout 500000 \
 - 改動後多出任何一個失敗，就是這次改動的問題，不可歸給環境。
 - 你改到的功能要有對應的測試；新增的測試要附在同一個 PR。
 
+### Windows 注意事項／環境前提
+
+在 Windows 或權限受限的沙箱跑，先確認兩個前提，缺一個就會出現 `EPERM`：
+
+- **可寫的快取目錄**：Babel 預設把快取寫到家目錄（`.babel.json`），家目錄不可寫就失敗。
+  用環境變數指到可寫的位置，或乾脆關掉快取（較慢但不寫檔）。
+- **可以開子行程**：sqlite3 安裝腳本、`node_modules/.bin/mocha`（它會再開一個 `_mocha`）、PM2 的 fork 模式都要開子行程。
+  不准開子行程的沙箱，改用下面直接以 `node` 執行的寫法；要把服務跑起來看，也直接用 `node` 起，不經 PM2。
+
+**安裝**：`yarn install --frozen-lockfile` 在 sqlite3 那步出現 `spawn EPERM` 時，先略過安裝腳本，再手動抓 sqlite3 的預編譯檔：
+
+```powershell
+yarn install --frozen-lockfile --ignore-scripts
+cd node_modules/sqlite3
+npx prebuild-install -r napi
+cd ../..
+```
+
+  抓完確認 `node_modules/sqlite3/build/Release/node_sqlite3.node` 存在。
+
+**跑全部測試**（PowerShell；不用 bash 的 `find`，改由 PowerShell 列出 `*-test.js`，並直接用 `node` 執行 `_mocha`，不經會開子行程的 `.bin/mocha`）：
+
+```powershell
+$env:NODE_ENV = 'test'
+$env:BABEL_CACHE_PATH = Join-Path $env:TEMP 'babel-cache.json'   # 或改設 $env:BABEL_DISABLE_CACHE = '1'
+$files = Get-ChildItem tests -Recurse -Filter *-test.js | ForEach-Object { $_.FullName }
+node --harmony node_modules/mocha/bin/_mocha --timeout 500000 --require co-mocha tests/spec.js `
+  --compilers js:babel-core/register -R spec $files
+```
+
+  只跑一支時，把 `$files` 換成檔名，例如 `tests/seo-test.js`。
+
+**參考基準**（Windows、Node 22.24.0、Yarn 1.22.22 實測）：全部測試 265 通過／5 失敗，加不加這次改動都一樣。
+5 個失敗裡包含上表的 `upload-path-test.js` 兩項（回 null）與 `notice-b2-test.js` 的 sitemap 503，都是改動前就有，不算退步。
+數字只當參考，判斷仍照上面的原則：以你自己改動前那次的結果為準，改動後多出任何一個失敗就是改動的問題。
+
 ## 二、測試站逐頁檢查
 
 部署到測試站後，以下每一頁都要開，桌機與手機寬度都看（見第五節）。
