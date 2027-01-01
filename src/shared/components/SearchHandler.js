@@ -4,7 +4,6 @@ import { connect } from 'react-redux'
 import * as SearchActions from '../actions/SearchActions'
 import { updateTitle } from '../actions/LocaleActions'
 import Helmet from 'react-helmet'
-import { isEmpty } from 'lodash'
 import connectI18n from 'shared/components/addon/connect-i18n'
 import { normalizeQuery } from 'shared/utils/search-query'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
@@ -47,7 +46,7 @@ class SearchHandler extends Component {
   componentWillReceiveProps (nextProps) {
     const next = queryFromLocation(nextProps.location, this.context.store)
     // 上一次搜尋失敗時，同一個關鍵字再送出一次（網址一樣、location 換新）也要重搜
-    const retry = nextProps.location !== this.props.location && !isEmpty(nextProps.search.errors)
+    const retry = nextProps.location !== this.props.location && nextProps.search.failed
     if (retry || next !== queryFromLocation(this.props.location, this.context.store)) {
       this.runQuery(next)
     }
@@ -58,7 +57,7 @@ class SearchHandler extends Component {
   runQuery (q) {
     const { dispatch, search } = this.props
     if (!q) return
-    if (search && search.pattern === q && !search.isFetching && isEmpty(search.errors)) return
+    if (search && search.pattern === q && !search.isFetching && !search.failed) return
     const { store: { resolver } } = this.context
     const run = (...args) => dispatch(SearchActions.searchPost(...args))
     if (resolver) {

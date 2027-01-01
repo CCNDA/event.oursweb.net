@@ -8,6 +8,7 @@ import { createReducer } from 'shared/utils/redux-utils'
 
 const initialState = {
   requestId: 0,
+  failed: false,   // 最新那次有沒有失敗；errors 只放內容，API 可能回空的，不能拿來判斷
   errors: {},
   pattern: '',
   data: [],
@@ -20,6 +21,7 @@ const initialState = {
 export default createReducer(initialState, {
   [SEARCH_POST_RELOADED]: () => (initialState),
   [SEARCH_POST_STARTED]: (state, action) => ({
+    failed: false,
     errors: {},
     requestId: action.requestId,
     isFetching: true
@@ -28,6 +30,7 @@ export default createReducer(initialState, {
   [SEARCH_POST_COMPLETED]: (state, action) => {
     if (action.requestId !== state.requestId) return {}
     return {
+      failed: false,
       errors: {},
       isFetching: false,
       data: state.data.concat(action.data),
@@ -40,6 +43,7 @@ export default createReducer(initialState, {
   [SEARCH_POST_FAILED]: (state, action) => {
     if (action.requestId !== state.requestId) return {}
     return {
+      failed: true,
       errors: action.errors,
       isFetching: false,
       hasMore: false,

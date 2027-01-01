@@ -48,7 +48,7 @@ export default class Search extends Component {
     const loading = !!search.isFetching
     // store 裡的結果是這個關鍵字的才顯示（換關鍵字時不顯示上一個的）
     const isCurrent = !!query && search.pattern === query
-    const failed = isCurrent && !loading && !isEmpty(search.errors)
+    const failed = isCurrent && !loading && !!search.failed
     const data = isCurrent && Array.isArray(search.data) ? search.data : []
 
     return (

@@ -6,11 +6,14 @@ import {
   SEARCH_NEARBY_STARTED,
   SEARCH_NEARBY_COMPLETED,
   SEARCH_NEARBY_FAILED,
+  SEARCH_NEARBY_CACHED,
   SEARCH_UPDATE_CENTER_COMPLETED
 } from 'shared/constants/ActionTypes'
 import { createReducer } from 'shared/utils/redux-utils'
 
 const initialState = {
+  requestId: 0,
+  failed: false,   // 跟 SearchStore 一樣：失敗另外記，不看 errors 是不是空的
   errors: {},
   pattern: '',
   data: [],
@@ -22,11 +25,24 @@ const initialState = {
 
 export default createReducer(initialState, {
   [SEARCH_NEARBY_RELOADED]: () => (initialState),
-  [SEARCH_NEARBY_STARTED]: () => ({
+  [SEARCH_NEARBY_STARTED]: (state, action) => ({
+    requestId: action.requestId,
+    failed: false,
+    errors: {},
     isFetching: true
   }),
+  // 切回手上已經有的位置：沒有送請求，但前一個位置的錯誤、還在路上的請求都不算數了
+  [SEARCH_NEARBY_CACHED]: (state, action) => ({
+    requestId: action.requestId,
+    failed: false,
+    errors: {},
+    isFetching: false
+  }),
+  // 不是最新那一次的回應（成功或失敗）都丟掉
   [SEARCH_NEARBY_COMPLETED]: (state, action) => {
+    if (action.requestId !== state.requestId) return {}
     return {
+      failed: false,
       errors: {},
       hasMore: false,
       isFetching: false,
@@ -37,7 +53,9 @@ export default createReducer(initialState, {
   },
   // 失敗不記座標：pattern 留著上一次成功的，同一個座標再試才會真的重抓
   [SEARCH_NEARBY_FAILED]: (state, action) => {
+    if (action.requestId !== state.requestId) return {}
     return {
+      failed: true,
       errors: action.errors,
       isFetching: false,
       hasMore: false

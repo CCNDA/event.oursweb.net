@@ -52,6 +52,7 @@ class NearbyList extends Component {
           lng: position.coords.longitude
         }, 50)).then((info) => {
           const {pattern} = info
+          if (info.stale) return
           this.releaseTimeout = setTimeout(() => {
             dispatch(SearchActions.updateNearbyCenter({
               center: {
@@ -67,7 +68,8 @@ class NearbyList extends Component {
           dist: defaultDistance,
           lat: center.lat,
           lng: center.lng
-        }, 50)).then(() => {
+        }, 50)).then((info) => {
+          if (info.stale) return
           this.releaseTimeout1 = setTimeout(() => {
             dispatch(SearchActions.updateNearbyCenter({center}))
           }, 500)
