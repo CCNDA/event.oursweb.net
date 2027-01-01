@@ -634,7 +634,7 @@ exports.updateGeo = function *(hid, geo) {
 // 公開搜尋（/api/v1/searches?scope=post、/search?q=）：標題、內文、地點、主辦教會名稱 LIKE 比對（2026-12-25）
 // - 關鍵字先 normalizeQuery（去頭尾空白、非字串當空、最長 100 字）；空字串直接回 []，不再用 %% 列出全部
 // - 使用者輸入的 % _ ! 先跳脫，再用 ESCAPE '!'，當一般字元比對
-// - 值一律走 sequelize.escape 參數化成字串常值，不拼接原字串
+// - 值用 sequelize.escape 跳脫成字串常值再放進 literal（不是參數綁定），原字串不直接拼進 SQL
 exports.search = function* (pattern, status, offset = 0, limit = 20) {
   const q = normalizeQuery(pattern)
   if (!q) return []

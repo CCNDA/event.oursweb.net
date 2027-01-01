@@ -30,6 +30,8 @@ describe('搜尋關鍵字整理 normalizeQuery／escapeLike', function () {
     expect(normalizeQuery(undefined)).to.equal('')
     expect(normalizeQuery(['a', 'b'])).to.equal('')
     expect(normalizeQuery({ a: 1 })).to.equal('')
+    expect(normalizeQuery('聖\u0000誕')).to.equal('聖誕')
+    expect(normalizeQuery('\u0000')).to.equal('')
     expect(SEARCH_QUERY_MAX).to.equal(100)
     expect(normalizeQuery('字'.repeat(300))).to.have.length(100)
   })

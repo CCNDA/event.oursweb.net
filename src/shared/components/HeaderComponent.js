@@ -54,11 +54,21 @@ export default class Header extends Component {
     this.setState({ userInput: event.target.value })
   }
 
-  // 手機版：輸入框失焦後收起。延遲一下再收，不然點放大鏡時輸入框先失焦、
-  // 按鈕先被藏起來，點擊就落空（原本「按放大鏡沒反應」的原因之一）
-  handleBlur = () => {
+  // 手機版：焦點離開整個搜尋表單才收起（2027-01-01，原本只看輸入框失焦，
+  // 用鍵盤 Tab 到放大鏡按鈕 300 毫秒後整塊被收掉，按鈕按不到）。
+  // 延遲一下再判斷：失焦當下新焦點還沒定；而且點放大鏡時不能先把按鈕藏起來，不然點擊會落空
+  handleFormBlur = (event) => {
+    const form = event.currentTarget
     clearTimeout(this.releaseTimeout)
-    this.releaseTimeout = setTimeout(() => this.setState({ hideSearchBox: true }), 300)
+    this.releaseTimeout = setTimeout(() => {
+      if (form.contains(document.activeElement)) return
+      this.setState({ hideSearchBox: true })
+    }, 300)
+  }
+
+  // 焦點回到表單裡就取消還沒執行的收合
+  handleFormFocus = () => {
+    clearTimeout(this.releaseTimeout)
   }
 
   // 送出（Enter 或放大鏡按鈕都走表單 submit）：到 /search?q=關鍵字，由搜尋頁照網址搜尋。
@@ -141,6 +151,8 @@ export default class Header extends Component {
         role="search"
         action="/search"
         method="get"
+        onFocus={this.handleFormFocus}
+        onBlur={this.handleFormBlur}
         onSubmit={this.handleSearchSubmit}>
         <div className="ui input header-search-input">
           <input
@@ -152,7 +164,6 @@ export default class Header extends Component {
             maxLength={100}
             autoComplete="off"
             onChange={this.handleChange}
-            onBlur={this.handleBlur}
             value={this.state.userInput}
           />
           <button
