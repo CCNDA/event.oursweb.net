@@ -255,12 +255,23 @@ export default class Post extends Component {
     const { defaultLocale } = this.props
 
     if (!isEmpty(this.props.post.errors)) {
+      // 找不到活動（網址打錯、從來沒有這則、已刪除或下架都一樣，不分開講）：
+      // 照通用 404 頁（pages/NotFound）的版面給三個出口；HTTP 404＋noindex 由 appView／seo 處理。
+      // API 一時故障（detailStatus 不是 404，appView 回 503）不能說「找不到」，改說暫時讀不到。
+      const notFound = this.props.post.detailStatus === 404
       return (
-        <main className="
-          ui centered two column post detail stackable has-header grid container">
-          <div className="center aligned column">
-            <div className="ui huge orange label">
-              <Translate content="post.detail.noexist" />
+        <main className="ui stackable page grid">
+          <div className="sixteen wide column">
+            <div className="ui segment">
+              <h1>{ notFound ? '找不到這則佈告' : '暫時無法讀取這則佈告' }</h1>
+              <p>{ notFound
+                ? '可能已刪除、已過期，或網址打錯了。'
+                : '系統暫時忙碌或連線中斷，請稍後重新整理。' }</p>
+              <div className="ui list">
+                <Link className="item" to="/">回首頁</Link>
+                <Link className="item" to="/w/cal">看活動月曆</Link>
+                <Link className="item" to="/search">搜尋活動</Link>
+              </div>
             </div>
           </div>
         </main>
