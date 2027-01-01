@@ -96,7 +96,8 @@ export default class Nearby extends Component {
       dist: pattern.dist ? pattern.dist : 1000,
       lat: location.lat(),
       lng: location.lng()
-    }, 50).then(() => {
+    }, 50).then((info) => {
+      if (info && info.stale) return
       this.props.updateNearbyCenter({
         center: { lat: location.lat(), lng: location.lng() }
       })

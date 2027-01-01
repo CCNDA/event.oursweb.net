@@ -2,85 +2,52 @@ import {
   SEARCH_POST_RELOADED,
   SEARCH_POST_STARTED,
   SEARCH_POST_COMPLETED,
-  SEARCH_POST_FAILED,
-  SEARCH_NEARBY_RELOADED,
-  SEARCH_NEARBY_STARTED,
-  SEARCH_NEARBY_COMPLETED,
-  SEARCH_NEARBY_FAILED,
-  SEARCH_UPDATE_CENTER_COMPLETED
+  SEARCH_POST_FAILED
 } from 'shared/constants/ActionTypes'
 import { createReducer } from 'shared/utils/redux-utils'
-import { isEmpty } from 'lodash'
 
 const initialState = {
+  requestId: 0,
+  failed: false,   // 最新那次有沒有失敗；errors 只放內容，API 可能回空的，不能拿來判斷
   errors: {},
   pattern: '',
   data: [],
   isFetching: false,
   hasMore: true,
   offset: 0,
-  limit: 0,
-  center: { lat: null, lng: null}
+  limit: 0
 }
 
 export default createReducer(initialState, {
   [SEARCH_POST_RELOADED]: () => (initialState),
-  [SEARCH_POST_STARTED]: () => ({
+  [SEARCH_POST_STARTED]: (state, action) => ({
+    failed: false,
+    errors: {},
+    requestId: action.requestId,
     isFetching: true
   }),
+  // 不是最新那一次搜尋的回應（成功或失敗）都丟掉
   [SEARCH_POST_COMPLETED]: (state, action) => {
-    let hasMore = false
-    let data = state.data
-    if (action.data) {
-      if (action.data.length === action.limit) {
-        hasMore = true
-      }
-      data = state.data.concat(action.data)
-    }
-
+    if (action.requestId !== state.requestId) return {}
     return {
+      failed: false,
       errors: {},
       isFetching: false,
-      data: data,
+      data: state.data.concat(action.data),
       offset: state.offset + action.limit,
       limit: action.limit,
-      hasMore: hasMore,
+      hasMore: action.data.length === action.limit,
       pattern: action.pattern
     }
   },
   [SEARCH_POST_FAILED]: (state, action) => {
+    if (action.requestId !== state.requestId) return {}
     return {
+      failed: true,
       errors: action.errors,
       isFetching: false,
       hasMore: false,
       pattern: action.pattern
-    }
-  },
-  [SEARCH_NEARBY_RELOADED]: () => (initialState),
-  [SEARCH_NEARBY_STARTED]: () => ({
-    isFetching: true
-  }),
-  [SEARCH_NEARBY_COMPLETED]: (state, action) => {
-    return {
-      errors: {},
-      hasMore: false,
-      isFetching: false,
-      data: action.data,
-      limit: action.limit,
-      pattern: action.pattern
-    }
-  },
-  [SEARCH_NEARBY_FAILED]: (state, action) => {
-    return {
-      errors: action.errors,
-      isFetching: false,
-      hasMore: false,
-      pattern: action.pattern
-    }
-  },
-  [SEARCH_UPDATE_CENTER_COMPLETED]: (state, action) => {
-    return {
-      center: action.center
     }
   }
 })
