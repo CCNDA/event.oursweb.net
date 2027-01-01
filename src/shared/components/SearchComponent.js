@@ -48,6 +48,7 @@ export default class Search extends Component {
     const loading = !!search.isFetching
     // store 裡的結果是這個關鍵字的才顯示（換關鍵字時不顯示上一個的）
     const isCurrent = !!query && search.pattern === query
+    const failed = isCurrent && !loading && !isEmpty(search.errors)
     const data = isCurrent && Array.isArray(search.data) ? search.data : []
 
     return (
@@ -112,7 +113,12 @@ export default class Search extends Component {
                 </div>
               </div>
             )}
-            {!!query && !loading && isEmpty(data) && (
+            {failed && (
+              <div className="ui segment basic center aligned search-empty" role="alert">
+                <p><Translate content="search.error" /></p>
+              </div>
+            )}
+            {!!query && !loading && !failed && isEmpty(data) && (
               <div className="ui segment basic center aligned search-empty">
                 <p><Translate content="search.empty" /></p>
                 <p>

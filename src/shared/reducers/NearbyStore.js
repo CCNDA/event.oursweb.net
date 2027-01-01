@@ -35,12 +35,12 @@ export default createReducer(initialState, {
       pattern: action.pattern
     }
   },
+  // 失敗不記座標：pattern 留著上一次成功的，同一個座標再試才會真的重抓
   [SEARCH_NEARBY_FAILED]: (state, action) => {
     return {
       errors: action.errors,
       isFetching: false,
-      hasMore: false,
-      pattern: action.pattern
+      hasMore: false
     }
   },
   [SEARCH_UPDATE_CENTER_COMPLETED]: (state, action) => {

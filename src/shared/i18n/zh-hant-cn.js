@@ -178,6 +178,7 @@ module.exports = {
     nodata: '查无资料',
     title: '“%(keyword)s”的搜寻结果：',
     empty: '找不到符合的活动',
+    error: '暂时无法搜寻，请再试一次',
     back: '回首页',
     cal: '看活动月历',
     prompt: '输入关键字，搜寻活动名称、内容、地点或主办教会',

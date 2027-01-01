@@ -32,6 +32,12 @@ async function search (scope, pattern, offset, limit) {
   })
 }
 
+// 每次搜尋（含載入下一頁）一個編號，store 只收最新那一次的回應：
+// 先搜 A 馬上改搜 B 時，A 晚回來不能接到 B 後面，也不能把畫面變成「找不到」（2027-01-01，PR #36 第二審）
+let lastRequestId = 0
+
+const FAILED_MESSAGE = 'search failed'
+
 export function searchPost (pattern, offset=0, limit=10, reload=false) {
   return async (dispatch, getState) => {
     /* cache service */
@@ -44,12 +50,14 @@ export function searchPost (pattern, offset=0, limit=10, reload=false) {
       dispatch({ type: SEARCH_POST_RELOADED })
     }
 
-    dispatch({ type: SEARCH_POST_STARTED })
+    const requestId = ++lastRequestId
+    dispatch({ type: SEARCH_POST_STARTED, requestId })
     try {
       const data = await search('post', pattern, offset, limit)
       if (isArray(data)) {
         return dispatch({
           type: SEARCH_POST_COMPLETED,
+          requestId,
           pattern: pattern,
           data: data,
           offset: offset,
@@ -58,13 +66,17 @@ export function searchPost (pattern, offset=0, limit=10, reload=false) {
       } else {
         return dispatch({
           type: SEARCH_POST_FAILED,
-          errors: data.errors ? data.errors : data
+          requestId,
+          pattern: pattern,
+          errors: (data && data.errors) || FAILED_MESSAGE
         })
       }
     } catch (err) {
       return dispatch({
         type: SEARCH_POST_FAILED,
-        errors: err.message
+        requestId,
+        pattern: pattern,
+        errors: (err && err.message) || FAILED_MESSAGE
       })
     }
   }
@@ -78,7 +90,7 @@ export function nearby (pattern, limit=30, reload=false) {
         && _pattern.lat === pattern.lat
         && _pattern.lng === pattern.lng
         && _pattern.dist === pattern.dist) {
-      return null
+      return { pattern: _pattern }   // 呼叫的地方會用 pattern 把地圖移回這個位置
     }
 
     if (reload) {
@@ -106,7 +118,8 @@ export function nearby (pattern, limit=30, reload=false) {
     } catch (err) {
       return dispatch({
         type: SEARCH_NEARBY_FAILED,
-        errors: err.message
+        pattern: pattern,
+        errors: (err && err.message) || FAILED_MESSAGE
       })
     }
   }

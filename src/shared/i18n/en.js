@@ -178,6 +178,7 @@ module.exports = {
     nodata: 'No data',
     title: 'The result of "%(keyword)s" :',
     empty: 'No matching events found',
+    error: 'Search is unavailable right now. Please try again.',
     back: 'Back to home',
     cal: 'Browse the calendar',
     prompt: 'Enter a keyword to search event titles, content, places or hosting churches',

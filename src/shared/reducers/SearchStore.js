@@ -5,9 +5,9 @@ import {
   SEARCH_POST_FAILED
 } from 'shared/constants/ActionTypes'
 import { createReducer } from 'shared/utils/redux-utils'
-import { isEmpty } from 'lodash'
 
 const initialState = {
+  requestId: 0,
   errors: {},
   pattern: '',
   data: [],
@@ -19,30 +19,26 @@ const initialState = {
 
 export default createReducer(initialState, {
   [SEARCH_POST_RELOADED]: () => (initialState),
-  [SEARCH_POST_STARTED]: () => ({
+  [SEARCH_POST_STARTED]: (state, action) => ({
+    errors: {},
+    requestId: action.requestId,
     isFetching: true
   }),
+  // 不是最新那一次搜尋的回應（成功或失敗）都丟掉
   [SEARCH_POST_COMPLETED]: (state, action) => {
-    let hasMore = false
-    let data = state.data
-    if (action.data) {
-      if (action.data.length === action.limit) {
-        hasMore = true
-      }
-      data = state.data.concat(action.data)
-    }
-
+    if (action.requestId !== state.requestId) return {}
     return {
       errors: {},
       isFetching: false,
-      data: data,
+      data: state.data.concat(action.data),
       offset: state.offset + action.limit,
       limit: action.limit,
-      hasMore: hasMore,
+      hasMore: action.data.length === action.limit,
       pattern: action.pattern
     }
   },
   [SEARCH_POST_FAILED]: (state, action) => {
+    if (action.requestId !== state.requestId) return {}
     return {
       errors: action.errors,
       isFetching: false,

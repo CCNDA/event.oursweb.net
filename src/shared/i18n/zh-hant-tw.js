@@ -178,6 +178,7 @@ module.exports = {
     nodata: '查無資料',
     title: '「%(keyword)s」的搜尋結果：',
     empty: '找不到符合的活動',
+    error: '暫時無法搜尋，請再試一次',
     back: '回首頁',
     cal: '看活動月曆',
     prompt: '輸入關鍵字，搜尋活動名稱、內容、地點或主辦教會',
