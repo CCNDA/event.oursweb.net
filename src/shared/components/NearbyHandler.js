@@ -111,5 +111,5 @@ class NearbyHandler extends Component {
 }
 
 export default connect(state => ({
-  search: state.search
+  search: state.nearby
 }))(connectI18n()(NearbyHandler))

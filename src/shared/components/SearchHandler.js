@@ -76,7 +76,7 @@ class SearchHandler extends Component {
   loadFunc = () => {
     const { dispatch, search } = this.props
     const q = queryFromLocation(this.props.location, this.context.store)
-    // 沒有關鍵字、或 store 裡是別的關鍵字（例：附近頁留下的座標）就不捲動載入
+    // 沒有關鍵字、或 store 裡是別的關鍵字就不捲動載入
     if (!q || search.pattern !== q) return
 
     dispatch(SearchActions

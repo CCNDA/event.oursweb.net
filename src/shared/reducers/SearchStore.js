@@ -2,12 +2,7 @@ import {
   SEARCH_POST_RELOADED,
   SEARCH_POST_STARTED,
   SEARCH_POST_COMPLETED,
-  SEARCH_POST_FAILED,
-  SEARCH_NEARBY_RELOADED,
-  SEARCH_NEARBY_STARTED,
-  SEARCH_NEARBY_COMPLETED,
-  SEARCH_NEARBY_FAILED,
-  SEARCH_UPDATE_CENTER_COMPLETED
+  SEARCH_POST_FAILED
 } from 'shared/constants/ActionTypes'
 import { createReducer } from 'shared/utils/redux-utils'
 import { isEmpty } from 'lodash'
@@ -19,8 +14,7 @@ const initialState = {
   isFetching: false,
   hasMore: true,
   offset: 0,
-  limit: 0,
-  center: { lat: null, lng: null}
+  limit: 0
 }
 
 export default createReducer(initialState, {
@@ -54,33 +48,6 @@ export default createReducer(initialState, {
       isFetching: false,
       hasMore: false,
       pattern: action.pattern
-    }
-  },
-  [SEARCH_NEARBY_RELOADED]: () => (initialState),
-  [SEARCH_NEARBY_STARTED]: () => ({
-    isFetching: true
-  }),
-  [SEARCH_NEARBY_COMPLETED]: (state, action) => {
-    return {
-      errors: {},
-      hasMore: false,
-      isFetching: false,
-      data: action.data,
-      limit: action.limit,
-      pattern: action.pattern
-    }
-  },
-  [SEARCH_NEARBY_FAILED]: (state, action) => {
-    return {
-      errors: action.errors,
-      isFetching: false,
-      hasMore: false,
-      pattern: action.pattern
-    }
-  },
-  [SEARCH_UPDATE_CENTER_COMPLETED]: (state, action) => {
-    return {
-      center: action.center
     }
   }
 })

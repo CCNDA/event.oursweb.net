@@ -137,4 +137,4 @@ class NearbyList extends Component {
   }
 }
 
-export default connect(state => ({search: state.search}))(connectI18n()(NearbyList))
+export default connect(state => ({search: state.nearby}))(connectI18n()(NearbyList))

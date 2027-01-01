@@ -46,7 +46,7 @@ export default class Search extends Component {
     const Translate = require('react-translate-component')
     const { search, loadFunc, query, _T } = this.props
     const loading = !!search.isFetching
-    // store 裡的結果是這個關鍵字的才顯示（附近頁也用 search store，pattern 會是座標物件）
+    // store 裡的結果是這個關鍵字的才顯示（換關鍵字時不顯示上一個的）
     const isCurrent = !!query && search.pattern === query
     const data = isCurrent && Array.isArray(search.data) ? search.data : []
 
