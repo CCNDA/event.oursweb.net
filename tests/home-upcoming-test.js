@@ -152,6 +152,18 @@ describe("首頁公告：listWithType 查資料庫", function () {
     expect(pageWindow(1.9, 2.7)).to.deep.equal({ start: 1, count: 2 })
   })
 
+  it("其他 type（例如 type=2）照原本：已結束的也查得到、開始日新的在前、分頁不變", function *() {
+    yield* post("2020 已結束", tpe("2020-05-01"), tpe("2020-05-02"), { type: 2 })
+    yield* post("2026/06 已結束", tpe("2026-06-01"), tpe("2026-06-01"), { type: 2 })
+    yield* post("2027 還沒到", tpe("2027-03-01"), tpe("2027-03-01"), { type: 2 })
+    yield* post("2017～2037 長期", tpe("2017-01-01"), tpe("2037-12-31"), { type: 2 })
+    yield* post("公告", tpe("2026-12-28"), tpe("2026-12-28"))
+    yield* post("下架", tpe("2026-12-26"), tpe("2026-12-26"), { type: 2, status: 1 })
+    const want = ["2027 還沒到", "2026/06 已結束", "2020 已結束", "2017～2037 長期"]
+    expect(titles(yield* listWithType(2, 0, 20, NOW))).to.deep.equal(want)
+    expect(titles(yield* listWithType("2", 1, 2, NOW))).to.deep.equal(want.slice(1, 3))
+  })
+
   it("type 不合法照舊回空陣列", function *() {
     expect(yield* listWithType(0, 0, 8, NOW)).to.deep.equal([])
     expect(yield* listWithType("x", 0, 8, NOW)).to.deep.equal([])

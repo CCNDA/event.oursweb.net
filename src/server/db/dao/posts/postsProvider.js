@@ -159,6 +159,7 @@ exports.listWithCprop = function *(cprop, offset=0, limit=20, nocontent=false) {
 // - 長期刊登（已開始＝開始時間已到、而且開始到結束超過 HOME_LONG_RUNNING_DAYS 天，例如跨年的常態公告）排在所有一般活動後面，
 //   免得它們因為「已開始＝今天」一直佔住最上面；還沒開始的長期公告照開始日排
 exports.HOME_LONG_RUNNING_DAYS = 30
+exports.HOME_NEWS_TYPE = 1 // 首頁「活動公告」用的 type
 const DAY_MS = 24 * 3600 * 1000
 
 function toTime (v) {
@@ -192,10 +193,24 @@ exports.listWithType = function *(type, offset=0, limit=20, now) {
   if (!type) return []
   if (!isFinite(+type)) return []
 
+  // 「只列還沒結束的」只給首頁公告（type=1）；其他 type 照原本：含已結束、開始日新的在前（小鹿 1/2 審查）
+  if (+type !== exports.HOME_NEWS_TYPE) {
+    return yield Post.findAll({
+      offset: offset,
+      limit: limit,
+      order: [[ 'start_date', 'DESC' ]],
+      where: {
+        type: +type,
+        status: 0
+      },
+      raw: true
+    })
+  }
+
   // 同一個「現在」給篩選和排序用，跨午夜時兩邊才不會差一天（小雙 12/25 建議）
   const refNow = now || new Date()
   const midnight = taipeiMidnight(refNow)
-  // 排序規則要用到「今天」，SQL 只先篩掉已結束的，排序與分頁在下面做（公告 type=1 未結束的筆數不多）
+  // 排序規則要用到「今天」，SQL 只先篩掉已結束的，排序與分頁在下面做（未結束的公告筆數不多）
   const items = yield Post.findAll({
     where: {
       type: +type,
