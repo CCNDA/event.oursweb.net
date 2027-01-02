@@ -148,3 +148,40 @@ describe('附件顯示名稱', function () {
     expect(isAutoFileName('2017-08-01/2027_08_01.jpg')).to.equal(false)
   })
 })
+
+describe('單則頁附件區（直接跑 render，抓得到 this 沒綁好）', function () {
+  it('有附件的佈告畫得出來，長檔名顯示「附件 N」、href 不變', function () {
+    const mod = require('src/shared/components/PostDetailComponent')
+    const Cls = mod.default || mod
+    const tr = { translate: tw }
+    const long = 'f/' + new Array(45).join('a') + '.pdf'
+    const props = { shareInfo: { url: 'x' }, auth: { user: {} }, post: { detail: { id: 1, title: 't', content: 'c', file: JSON.stringify(['f/簡章.pdf', long]) } } }
+    const inst = new Cls(props)
+    inst.props = props
+    inst.context = { translator: tr }
+    inst.state = inst.state || {}
+    inst.renderMoreList = () => null
+    const found = []
+    const walk = (el) => {
+      if (Array.isArray(el)) return el.forEach(walk)
+      if (!el || typeof el !== 'object' || !el.props) return
+      if (el.props.className === 'fileName') found.push([].concat(el.props.children).join('').trim())
+      if (typeof el.props.href === 'string' && el.props.href.indexOf('/uploads/') === 0) found.push(el.props.href)
+      walk(el.props.children)
+    }
+    walk(inst.render())
+    expect(found).to.deep.equal(['/uploads/f/簡章.pdf', '簡章.pdf', '/uploads/' + long, '附件 2（PDF）'])
+  })
+})
+
+describe('報名網址後面直接接全形括號', function () {
+  it('報名按鈕與活動資訊的網址都停在括號前', function () {
+    const { registerUrl } = require('src/shared/utils/og-utils')
+    const facts = require('src/shared/utils/event-facts')
+    const line = '【報名】https://example.org/apply（招生資訊）'
+    expect(registerUrl(line)).to.equal('https://example.org/apply')
+    const text = '報名：https://example.org/apply（招生資訊）'
+    const out = JSON.stringify(facts.eventFacts({ title: 't', content: text }))
+    expect(out).to.contain('https://example.org/apply"')
+  })
+})

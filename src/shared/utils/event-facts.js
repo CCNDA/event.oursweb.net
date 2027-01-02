@@ -37,7 +37,7 @@ const RE = {
   // 行首符號放寬到 12 個 UTF-16 單位：真資料有「👨🏻‍💼 講師：」（膚色＋ZWJ 組合 emoji 就占 7 個）
   speaker: labelRe('特別|特邀|邀請|專題|大會|培訓|分享', '(?:講員|講師|主講人|主講|講者|嘉賓|主領)', '^[^\u4e00-\u9fffA-Za-z0-9]{0,12}')
 }
-const URL_RE = /https?:\/\/[^\s<>"'，。；、）)】」』》！!]+/
+const URL_RE = /https?:\/\/[^\s<>"'，。；、（）)【】「」『』《》！!]+/
 
 function cut (s, max) {
   const chars = Array.from(s)

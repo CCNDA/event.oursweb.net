@@ -45,7 +45,7 @@ export function ogDescription (content, max = 80) {
 
 // A2：一行裡有【報名】（字中間可以有半形／全形空白），後面接 http(s) 網址 → 回那個網址；沒有回 null
 // 網址取到空白或全形標點為止，結尾的句號、括號不算
-const REGISTER_RE = /【[\s　]*報[\s　]*名[\s　]*】.*?(https?:\/\/[^\s　<>"'，。、；）」』】]+)/i
+const REGISTER_RE = /【[\s　]*報[\s　]*名[\s　]*】.*?(https?:\/\/[^\s　<>"'，。、；（）「」『』《》【】]+)/i
 export function registerUrl (line) {
   if (typeof line !== 'string') return null
   const m = REGISTER_RE.exec(line)

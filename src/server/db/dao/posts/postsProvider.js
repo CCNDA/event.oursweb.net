@@ -119,7 +119,6 @@ exports.todayListOrder = function (now) {
   const esc = (d) => models.sequelize.escape(d)
   const tomorrow = esc(new Date(today.getTime() + DAY))
   const longAgo = esc(new Date(today.getTime() - exports.TODAY_LONG_RUNNING_DAYS * DAY))
-  const { literal } = require('sequelize')
   return [
     [literal(`CASE WHEN start_date >= ${tomorrow} THEN 1 WHEN start_date < ${longAgo} THEN 2 ELSE 0 END`), 'ASC'],
     [literal(`CASE WHEN start_date >= ${tomorrow} THEN NULL ELSE start_date END`), 'DESC'],
@@ -496,6 +495,12 @@ exports.fetchWithUser = function* (offset = 0, limit = 20, start, end, uid) {
 };
 
 /* eslint-disable camelcase */
+// 月曆一律用台北日期算，不看伺服器時區（伺服器設成 UTC 時，台北 0 點的活動才不會算到前一天）
+function tpe (v) {
+  const isParts = v && typeof v === 'object' && !(v instanceof Date)
+  return isParts ? moment.utc(v).utcOffset(480, true) : moment(v).utcOffset(480)
+}
+
 exports.countPerDayInMonth = function *(year, month) {
   const out = []
   const startDateOut = []
@@ -504,11 +509,11 @@ exports.countPerDayInMonth = function *(year, month) {
   let totalDays
 
   if (!_year) {
-    totalDays = moment().endOf('month').date()
-    _year = moment().year()
-    _month = moment().month() + 1
+    totalDays = tpe().endOf('month').date()
+    _year = tpe().year()
+    _month = tpe().month() + 1
   } else {
-    totalDays = moment({
+    totalDays = tpe({
       year: _year,
       month: _month - 1,
       day: 1
@@ -522,12 +527,12 @@ exports.countPerDayInMonth = function *(year, month) {
       status: 0,
       start_date: {
         [Op.between]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -545,12 +550,12 @@ exports.countPerDayInMonth = function *(year, month) {
       status: 0,
       start_date: {
         [Op.notBetween]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -559,12 +564,12 @@ exports.countPerDayInMonth = function *(year, month) {
       },
       end_date: {
         [Op.between]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -581,14 +586,14 @@ exports.countPerDayInMonth = function *(year, month) {
     where: {
       status: 0,
       start_date: {
-        [Op.lt]: new Date(moment({
+        [Op.lt]: new Date(tpe({
           year: _year,
           month: _month - 1,
           day: 1
         }).startOf('day'))
       },
       end_date: {
-        [Op.gt]: new Date(moment({
+        [Op.gt]: new Date(tpe({
           year: _year,
           month: _month - 1,
           day: totalDays
@@ -599,8 +604,8 @@ exports.countPerDayInMonth = function *(year, month) {
   })
 
   startItems.forEach(item => {
-    const start = moment(new Date(item.startDate)).date()
-    const _diff = moment(new Date(item.endDate))
+    const start = tpe(new Date(item.startDate)).date()
+    const _diff = tpe(new Date(item.endDate))
       .diff(new Date(item.startDate), 'days')
 
     if (_diff >= 0) {
@@ -625,8 +630,8 @@ exports.countPerDayInMonth = function *(year, month) {
 
   endItems.forEach(item => {
     const start = 1
-    const _diff = moment(new Date(item.endDate))
-      .diff(moment(new Date(item.endDate)).startOf('month'), 'days')
+    const _diff = tpe(new Date(item.endDate))
+      .diff(tpe(new Date(item.endDate)).startOf('month'), 'days')
 
     if (_diff >= 0) {
       for (const i of range(start, start + _diff + 1)) {
@@ -641,12 +646,12 @@ exports.countPerDayInMonth = function *(year, month) {
 
   duringItems.forEach(item => {
     const start = 1
-    const _diff = moment({
+    const _diff = tpe({
       year: _year,
       month: _month - 1,
       day: totalDays
     })
-    .diff(moment({
+    .diff(tpe({
       year: _year,
       month: _month - 1,
       day: 1

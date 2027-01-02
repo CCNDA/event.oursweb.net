@@ -393,7 +393,7 @@ export default class Post extends Component {
                       <ul className="fileList">
                       {
                         files && !isEmpty(files)
-                        && files.map(function (file, i) {
+                        && files.map((file, i) => {
                           return (
                             <li
                               key={i}>

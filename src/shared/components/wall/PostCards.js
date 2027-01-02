@@ -185,13 +185,14 @@ export default class PostCards extends Component {
     )
   }
 
+  // 整頁捲動時不能給 initialIndex：react-list 一載入就會把整個視窗捲到清單開頭，第一張卡被固定選單蓋住
   renderScrollList = (type, useTranslate3d) => {
     return (
       <ReactList
         ref="scrollList"
         threshold={60}
         pageSize={240}
-        initialIndex={0}
+        initialIndex={this.props.useWindowScroll ? undefined : 0}
         itemRenderer={this.renderItem}
         length={this.props.posts.length}
         type={type}
