@@ -6,7 +6,7 @@
 -- extra      活動已刪除、或沒有有效座標，有效的列卻還留著
 -- null_geom  有效的列，座標是空的
 -- srid_other 有效的列，SRID 不是 4326
--- no_index   唯一索引不見了（1＝不見；新版程式沒有它就寫不進去）
+-- no_index   唯一索引不見了、或同名但內容不對（1＝不對；新版程式沒有它就寫不進去）。表、欄位、條件都要對
 -- 有效的定義跟 2027-01-02_locations_sync.sql 一樣。任一項不是 0：再跑一次那支就會對齊。
 \set ON_ERROR_STOP on
 SET default_transaction_read_only = on;
@@ -21,4 +21,5 @@ SELECT (SELECT count(*) FROM want w WHERE NOT EXISTS (SELECT 1 FROM live l WHERE
   || '|' || (SELECT count(*) FROM live l WHERE NOT EXISTS (SELECT 1 FROM want w WHERE w.id = l.post_id))
   || '|' || (SELECT count(*) FROM live WHERE geometry IS NULL)
   || '|' || (SELECT count(*) FROM live WHERE ST_SRID(geometry) <> 4326)
-  || '|' || (SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = to_regclass('public.locations_post_id_key') AND i.indisunique AND i.indisvalid) THEN 0 ELSE 1 END);
+  || '|' || (SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid = to_regclass('public.locations_post_id_key') AND i.indisunique AND i.indisvalid
+             AND pg_get_indexdef(i.indexrelid) = 'CREATE UNIQUE INDEX locations_post_id_key ON public.locations USING btree (post_id) WHERE (deleted_at IS NULL)') THEN 0 ELSE 1 END);

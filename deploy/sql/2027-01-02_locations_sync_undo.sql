@@ -3,6 +3,8 @@
 --   試跑：sudo -u postgres psql -d event -f 2027-01-02_locations_sync_undo.sql
 --   還原：sudo -u postgres psql -d event -v apply=1 -f 2027-01-02_locations_sync_undo.sql
 -- 套用以後會員自己改過位置、或刪掉的活動，那一列不退，留著會員改的（kept 欄會列出有幾個）。
+-- D（套用時拿掉的舊列）只有活動從那時到現在完全沒被動過才放回去：刪除、清掉地點、改過任何東西都不放。
+--   這種列本來就是「活動已刪、或沒有地點卻還留著」的錯資料，分不清楚時不放回去比較安全，不會讓刪掉的活動又出現。
 
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -48,7 +50,10 @@ BEGIN
     SELECT b.id, b.post_id, b.old_geometry, b.old_created_at, b.old_updated_at
       FROM locations_sync_bak_20270102 b
      WHERE b.run = r AND b.action = 'D'
-       AND EXISTS (SELECT 1 FROM posts p WHERE p.id = b.post_id)
+       AND EXISTS (SELECT 1 FROM posts p WHERE p.id = b.post_id
+                      AND p.deleted_at IS NOT DISTINCT FROM b.post_deleted_at
+                      AND p.lat IS NOT DISTINCT FROM b.post_lat AND p.lng IS NOT DISTINCT FROM b.post_lng
+                      AND p.updated_at IS NOT DISTINCT FROM b.post_updated_at)
        AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.post_id = b.post_id AND l.deleted_at IS NULL);
     GET DIAGNOSTICS n = ROW_COUNT; INSERT INTO _undone VALUES ('D', n);
   END LOOP;

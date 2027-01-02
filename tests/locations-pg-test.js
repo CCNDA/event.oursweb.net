@@ -31,7 +31,7 @@ const step = (out, name) => (out.split('\n').filter((l) => l.indexOf(name + '|')
 function schema () {
   q(`DROP TABLE IF EXISTS locations_sync_bak_20270102; DROP TABLE IF EXISTS locations; DROP TABLE IF EXISTS posts;
      CREATE TABLE posts (id bigserial PRIMARY KEY, title text, lat float8, lng float8, status int DEFAULT 0,
-       start_date timestamptz DEFAULT now(), end_date timestamptz DEFAULT now() + interval '30 days', open_date timestamptz, close_date timestamptz, deleted_at timestamptz);
+       start_date timestamptz DEFAULT now(), end_date timestamptz DEFAULT now() + interval '30 days', open_date timestamptz, close_date timestamptz, updated_at timestamptz DEFAULT '2024-01-02', deleted_at timestamptz);
      CREATE TABLE locations (id bigserial PRIMARY KEY, post_id bigint NOT NULL REFERENCES posts(id) ON UPDATE CASCADE ON DELETE CASCADE,
        geometry geometry(Point), created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, deleted_at timestamptz);`)
 }
@@ -70,14 +70,18 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
   describe('補資料 SQL', function () {
     beforeEach(seed)
 
-    it('試跑：數字對，什麼都沒改', function () {
+    it('試跑：數字對，資料、索引、備份表都沒改（流水號會往前，說明裡有寫）', function () {
       const a = snap()
+      const seq = () => +q('SELECT last_value FROM locations_id_seq')
+      const s = seq()
       const r = file(APPLY, false)
       expect(r.code, r.out).to.equal(0)
       expect(step(r.out, 'before')).to.deep.equal([1, 6, 6])
       expect(step(r.out, 'after')).to.deep.equal([6, 2, 1, 2, 2]) // 刪 7、8；只改 SRID 2；改位置 3、4；補 5、6
       expect(snap()).to.equal(a)
       expect(q("SELECT to_regclass('locations_sync_bak_20270102') IS NULL AND to_regclass('locations_post_id_key') IS NULL")).to.equal('t')
+      expect(seq() - s).to.equal(2) // 補 5、6 用掉兩號；回滾收不回來
+      expect(r.out).to.contain('流水號可能往前')
     })
     it('套用：空座標、舊位置、漏掉、軟刪、活動刪了、活動清掉地點，全部對齊；核對全 0', function () {
       expect(check()).to.equal('2|0|1|2|1|4|1')
@@ -126,6 +130,23 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
       expect(rows()).to.contain('3,120.3,22.6,4326').and.to.contain('5,120.3,22.6,4326')
       expect(step(r.out, 'after')[2]).to.equal(2)
     })
+    // 7 活動早就刪了、8 沒有地點，套用時都拿掉舊的那一列。之後會員又動了 8
+    ;[['會員刪掉活動', 'UPDATE posts SET deleted_at = now(), updated_at = now() WHERE id = 8'],
+      ['會員設了地點又清掉', "UPDATE posts SET updated_at = '2026-01-01' WHERE id = 8"],
+      ['活動刪除時間變了（刪掉、恢復、又刪掉）', "UPDATE posts SET deleted_at = '2026-01-01' WHERE id = 8"],
+      ['座標從空的變成 (0,0)', 'UPDATE posts SET lat = 0, lng = 0 WHERE id = 8']
+    ].forEach(([name, sql]) => it('還原：套用時拿掉的舊列，' + name + ' → 不放回去', function *() {
+      const a = snap()
+      file(APPLY, true)
+      q(sql)
+      yield Loc.syncPost(8)
+      const r = file(UNDO, true)
+      expect(r.code, r.out).to.equal(0)
+      expect(q('SELECT count(*) FROM locations WHERE post_id = 8')).to.equal('0')
+      expect(q('SELECT count(*) FROM locations WHERE post_id = 7')).to.equal('1') // 沒有人動過的照樣放回
+      expect(step(r.out, 'after')[2]).to.equal(1)
+      expect(snap()).to.equal(a.split(';').filter((x) => x.split(',')[1] !== '8').join(';'))
+    }))
     ;[['同一個活動有兩列', "INSERT INTO locations (post_id, geometry, created_at, updated_at) VALUES (1, ST_MakePoint(121.1,25.1), now(), now())"],
       ['有別的 SRID', 'UPDATE locations SET geometry = ST_SetSRID(ST_MakePoint(1,1), 3857) WHERE post_id = 1'],
       ['同名的索引不是唯一索引', 'CREATE INDEX locations_post_id_key ON locations (post_id) WHERE deleted_at IS NULL'],
@@ -182,6 +203,21 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
       for (const id of [1, 2, 3, 4, 99999]) expect(yield Loc.syncPost(id)).to.equal('removed')
       expect(rows()).to.equal(GOOD.split(';').slice(4).join(';'))
       expect(check()).to.equal('0|0|0|0|0|0|0')
+    })
+    it('清掉地點、刪掉活動：只拿掉有效的列，以前軟刪的歷史留著；退版還原以後也還在', function *() {
+      const old = () => q('SELECT id, post_id, deleted_at FROM locations WHERE deleted_at IS NOT NULL')
+      const a = old()
+      expect(a).to.contain('|6|')
+      q('UPDATE posts SET lat = null, lng = null, updated_at = now() WHERE id = 6')
+      expect(yield Loc.syncPost(6)).to.equal('removed')
+      expect(old()).to.equal(a)
+      expect(q('SELECT count(*) FROM locations WHERE post_id = 6 AND deleted_at IS NULL')).to.equal('0')
+      q('UPDATE posts SET deleted_at = now(), updated_at = now() WHERE id = 6')
+      expect(yield Loc.syncPost(6)).to.equal('removed')
+      expect(old()).to.equal(a)
+      expect(file(UNDO, true).code).to.equal(0)
+      expect(old()).to.equal(a)
+      expect(q('SELECT count(*) FROM locations WHERE post_id = 6')).to.equal('1')
     })
     it('編號不對 → skip，不動資料', function *() {
       const a = snap()
@@ -240,6 +276,19 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
       expect(err && err.message).to.contain('ON CONFLICT')
       expect(check()).to.equal('0|0|0|0|0|0|1')
     })
+  })
+
+  describe('每日核對的索引那一項', function () {
+    beforeEach(function () { seed(); file(APPLY, true) })
+    ;[['條件不一樣', 'CREATE UNIQUE INDEX locations_post_id_key ON locations (post_id) WHERE deleted_at IS NULL AND id > 0'],
+      ['欄位不一樣', 'CREATE UNIQUE INDEX locations_post_id_key ON locations (id) WHERE deleted_at IS NULL'],
+      ['在別張表上', 'CREATE UNIQUE INDEX locations_post_id_key ON posts (id) WHERE deleted_at IS NULL'],
+      ['不是唯一', 'CREATE INDEX locations_post_id_key ON locations (post_id) WHERE deleted_at IS NULL']
+    ].forEach(([name, sql]) => it('同名的索引，' + name + ' → 抓得到', function () {
+      expect(check()).to.equal('0|0|0|0|0|0|0')
+      q('DROP INDEX locations_post_id_key; ' + sql)
+      expect(check()).to.equal('0|0|0|0|0|0|1')
+    }))
   })
 
   describe('附近清單', function () {

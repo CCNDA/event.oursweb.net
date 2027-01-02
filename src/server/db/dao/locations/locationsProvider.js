@@ -49,7 +49,7 @@ exports.syncPost = function* (postId) {
     const post = rows[0]
     const point = post && !post.deleted_at ? pointFrom(post.lat, post.lng) : null
     if (!point) {
-      yield sequelize.query('DELETE FROM locations WHERE post_id = $id::bigint', { bind: { id }, transaction })
+      yield sequelize.query('DELETE FROM locations WHERE post_id = $id::bigint AND deleted_at IS NULL', { bind: { id }, transaction })
       return 'removed'
     }
     yield sequelize.query(

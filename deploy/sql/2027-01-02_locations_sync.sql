@@ -1,7 +1,8 @@
 -- 活動網：讓 locations（附近清單只查這張表）跟活動的經緯度完全一致，並加唯一索引。一支、一個交易做完。
 -- 取代 2026-12-24 的 backfill、srid_unique 兩支（分開跑中間有空檔，小鹿 2027-01-02 審查）。
 --
--- 預設是試跑：做完全部檢查後 ROLLBACK，不留下任何改動。
+-- 預設是試跑：做完全部檢查後 ROLLBACK，資料、索引、備份表都不會改；但 locations 的流水號會往前跳（PostgreSQL 的序號不跟著回滾），
+-- 不影響資料，不要手動設回去。中途失敗回滾也一樣。
 --   試跑：sudo -u postgres psql -d event -f 2027-01-02_locations_sync.sql
 --   套用：sudo -u postgres psql -d event -v apply=1 -f 2027-01-02_locations_sync.sql
 -- 還原：2027-01-02_locations_sync_undo.sql（先把程式退回上一版再還原，新版程式要有唯一索引才能寫）
@@ -14,7 +15,7 @@
 --   D 活動已刪除或沒有有效座標，locations 還留著 → 刪掉
 --   U 座標是空的、跟活動不一樣、或 SRID 不是 4326 → 改成活動現在的座標（只動 geometry，不動時間）
 --   I 活動有有效座標但沒有有效的列 → 補一列
---   改到的每一列，改前的整列都先記在 locations_sync_bak_20270102。
+--   改到的每一列，改前的整列都先記在 locations_sync_bak_20270102；D 另外記當時的活動狀態，還原時才分得出會員後來有沒有動過。
 --   最後加部分唯一索引 locations_post_id_key（WHERE deleted_at IS NULL）：一個活動只能有一個有效的列。
 -- 鎖：擋住別人寫 locations，不擋讀。等鎖最多 5 秒，拿不到就整筆回滾，改時段重跑。
 
@@ -56,7 +57,11 @@ CREATE TABLE IF NOT EXISTS locations_sync_bak_20270102 (
   old_geometry geometry(Point),
   old_created_at timestamptz,
   old_updated_at timestamptz,
-  new_geometry geometry(Point)
+  new_geometry geometry(Point),
+  post_deleted_at timestamptz,
+  post_lat double precision,
+  post_lng double precision,
+  post_updated_at timestamptz
 );
 
 CREATE TEMP TABLE _run ON COMMIT DROP AS
@@ -80,9 +85,10 @@ SELECT 'before' AS step, (SELECT run FROM _run) AS run,
        (SELECT count(*) FROM _want) AS should_be;
 
 -- D
-INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, old_geometry, old_created_at, old_updated_at)
-SELECT r.run, 'D', l.id, l.post_id, l.geometry, l.created_at, l.updated_at
-  FROM locations l CROSS JOIN _run r
+INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, old_geometry, old_created_at, old_updated_at,
+                                          post_deleted_at, post_lat, post_lng, post_updated_at)
+SELECT r.run, 'D', l.id, l.post_id, l.geometry, l.created_at, l.updated_at, p.deleted_at, p.lat, p.lng, p.updated_at
+  FROM locations l CROSS JOIN _run r LEFT JOIN posts p ON p.id = l.post_id
  WHERE l.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM _want w WHERE w.post_id = l.post_id);
 DELETE FROM locations l USING locations_sync_bak_20270102 b, _run r
  WHERE b.run = r.run AND b.action = 'D' AND l.id = b.id;
@@ -146,5 +152,5 @@ COMMIT;
 \echo '已套用'
 \else
 ROLLBACK;
-\echo '試跑：檢查都通過，已 ROLLBACK（沒有改任何東西）。要套用請加 -v apply=1'
+\echo '試跑：檢查都通過，已 ROLLBACK（資料沒有改；流水號可能往前跳，不影響）。要套用請加 -v apply=1'
 \endif
