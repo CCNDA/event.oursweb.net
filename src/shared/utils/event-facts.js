@@ -258,7 +258,7 @@ export function eventFacts (post) {
 
   const fee = parseFee(feeText, country)
   let offerCurrency = null
-  if (fee) offerCurrency = fee.free ? (CURRENCY_BY_COUNTRY[country] || null) : fee.currency
+  if (fee) offerCurrency = fee.free ? (Object.prototype.hasOwnProperty.call(CURRENCY_BY_COUNTRY, country) ? CURRENCY_BY_COUNTRY[country] : null) : fee.currency
 
   const place = (post.place || '').trim()
   const address = (post.address || '').trim()
