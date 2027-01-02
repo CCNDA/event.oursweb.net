@@ -38,7 +38,7 @@ describe('活動內文自動連結', function () {
   })
 
   it('網址後直接接中文字（沒有標點）也截斷', function () {
-    expect(links('https://a.org/p報名')[0].href).to.equal('https://a.org/p')
+    expect(links('https://a.org/p請報名')[0].href).to.equal('https://a.org/p')
   })
 
   it('網址內成對的括號保留：Wikipedia_(x)', function () {
