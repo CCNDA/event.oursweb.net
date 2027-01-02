@@ -1,4 +1,5 @@
 import React, { PropTypes, Component } from 'react'
+import { a11yText } from 'shared/utils/a11y-text'
 import GoogleMap from 'google-map-react'
 import shouldPureComponentUpdate from 'react-pure-render/function'
 import controllable from 'react-controllables'
@@ -32,6 +33,10 @@ export default class Gmap extends Component {
     loading: PropTypes.bool.isRequired,
     defaultLocale: PropTypes.string,
     directionMode: PropTypes.bool
+  }
+
+  static contextTypes = {
+    translator: PropTypes.object
   }
 
   static defaultProps = {
@@ -167,17 +172,29 @@ export default class Gmap extends Component {
           <div>
             <div className="tiny ui bottom attached buttons">
               <button
+                type="button"
+                aria-label={a11yText(this.context, 'a11y.route_transit')}
+                title={a11yText(this.context, 'a11y.route_transit')}
                 onClick={this._onGeoClick.bind(null, 'TRANSIT')}
-                className="ui icon button"><i className="bus icon"></i></button>
+                className="ui icon button"><i className="bus icon" aria-hidden="true"></i></button>
               <button
-              onClick={this._onGeoClick.bind(null, 'WALKING')}
-              className="ui icon button"><i className="child icon"></i></button>
+                type="button"
+                aria-label={a11yText(this.context, 'a11y.route_walking')}
+                title={a11yText(this.context, 'a11y.route_walking')}
+                onClick={this._onGeoClick.bind(null, 'WALKING')}
+                className="ui icon button"><i className="child icon" aria-hidden="true"></i></button>
               <button
+                type="button"
+                aria-label={a11yText(this.context, 'a11y.route_driving')}
+                title={a11yText(this.context, 'a11y.route_driving')}
                 onClick={this._onGeoClick.bind(null, 'DRIVING')}
-                className="ui icon button"><i className="car icon"></i></button>
+                className="ui icon button"><i className="car icon" aria-hidden="true"></i></button>
               <button
+                type="button"
+                aria-label={a11yText(this.context, 'a11y.route_reset')}
+                title={a11yText(this.context, 'a11y.route_reset')}
                 onClick={this._onGeoClick.bind(null, 'RESET')}
-                className="ui icon button"><i className="ban icon"></i></button>
+                className="ui icon button"><i className="ban icon" aria-hidden="true"></i></button>
             </div>
             <div id="directions" className={directionsClasses}></div>
           </div>

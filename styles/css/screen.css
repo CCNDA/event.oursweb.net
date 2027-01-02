@@ -909,3 +909,39 @@ ul.fileList li>div:hover {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* 無障礙對比（Asana 1221811362088162，WCAG AA 4.5:1）：
+   Semantic UI 預設的橘 #f2711c、藍綠 #00b5ad 配白字只有 2.3～3，改深；
+   首頁列表外框 .ui.orange.message 有 opacity .9 會把顏色沖淡，所以選對白底 7 以上的深色，沖淡後仍 ≥ 4.5；連結色 #4183c4 對白底 3.98 改 #1e5f99（約 6.5） */
+a { color: #1e5f99; }
+a:hover { color: #174a78; }
+.ui.orange.label, .ui.orange.labels .label,
+.ui.orange.button, .ui.orange.buttons .button {
+  background-color: #9a3412 !important;
+  border-color: #9a3412 !important;
+  color: #fff !important;
+}
+.ui.orange.button:hover, .ui.orange.buttons .button:hover,
+.ui.orange.button:focus, .ui.orange.buttons .button:focus {
+  background-color: #7c2d12 !important;
+}
+.ui.orange.ribbon.label { border-color: #5c1f0b !important; }
+.ui.teal.label, .ui.teal.labels .label,
+.ui.teal.button, .ui.teal.buttons .button {
+  background-color: #115e59 !important;
+  border-color: #115e59 !important;
+  color: #fff !important;
+}
+.ui.teal.button:hover, .ui.teal.buttons .button:hover,
+.ui.teal.button:focus, .ui.teal.buttons .button:focus {
+  background-color: #0b4440 !important;
+}
+.ui.red.button, .ui.red.buttons .button { background-color: #c81e1e !important; color: #fff !important; }
+.ui.red.button:hover, .ui.red.buttons .button:hover { background-color: #9b1c1c !important; }
+/* Semantic 的 .ui.label > a 預設 opacity .5，附件鈕整顆變淡（白字對底只有 2.3） */
+ul.fileList > li > div > a { opacity: 1 !important; }
+ul.fileList .fileName { color: #fff; }
+.event-facts .event-facts-title, .event-facts dd { color: #4a4a4a; }
+.news-item-title { font-size: 1.28571429rem; margin: 0 0 .3em; }
+.ui.horizontal.divider.header.attachments-title { font-size: 1.07142857rem; }
+.single-image .carousel > img { margin: 0 auto; }
