@@ -39,7 +39,7 @@ class WallHandler extends Component {
     resolver.resolve(this.authActions.showUser, this.props.auth.token)
     const { cprop } = this.props.params
 
-    dispatch(updateTitle('title.wall'))
+    dispatch(updateTitle('title.wall_today'))
     resolver.resolve(this.postActions.overviewList, 0, 20)
   }
 
@@ -60,7 +60,7 @@ class WallHandler extends Component {
     const defaultTitle = _T('title.site')
     const title = cprop > 0
       ? this.getCardProp(cprop) + this._T('title.wall_cprop')
-      : _T('title.wall')
+      : _T('title.wall_today')
 
     return (
       <div>

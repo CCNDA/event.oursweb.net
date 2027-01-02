@@ -77,7 +77,7 @@ exports.load = function *(hid) {
 }
 
 /* eslint-disable camelcase */
-exports.list = function* (offset = 0, limit = 20, mode = 'default') {
+exports.list = function* (offset = 0, limit = 20, mode = 'default', now) {
   if (mode === 'rss') {
     return yield Post.findAll({
       offset,
@@ -89,20 +89,43 @@ exports.list = function* (offset = 0, limit = 20, mode = 'default') {
       raw: true
     });
   } else {
-    const _start = moment().startOf('day').valueOf();
+    // /w/today（WallHandler 的 overviewList）與 GET /api/v1/posts 不帶參數時：還沒結束的活動，照日期排（todayListOrder）
+    const today = taipeiMidnight(now || new Date())
     return yield Post.findAll({
       offset,
       limit,
-      order: [['created_at', 'DESC']],
+      order: exports.todayListOrder(now),
       where: {
         end_date: {
-          [Op.gte]: new Date(_start)
+          [Op.gte]: today
         },
         status: 0
       },
       raw: true
     });
   }
+}
+
+// /w/today 的排序（台北日期）：
+//   第 0 組：今天進行中（開始 <= 今天 <= 結束），而且是 30 天內才開始的：開始日近的在前（今天開始的最上面）
+//   第 1 組：還沒開始的：開始日近的在前
+//   第 2 組：今天進行中、但開始超過 30 天的長期刊登（例如 2017～2037 的常態公告）：排在最後，免得佔住最上面
+//   同組同日再照結束日、id 排，分頁（offset）才穩定
+// 只用 CASE 與比較運算，Postgres（正式站）與 SQLite（測試）都能跑
+exports.TODAY_LONG_RUNNING_DAYS = 30
+exports.todayListOrder = function (now) {
+  const DAY = 24 * 3600 * 1000
+  const today = taipeiMidnight(now || new Date())
+  const esc = (d) => models.sequelize.escape(d)
+  const tomorrow = esc(new Date(today.getTime() + DAY))
+  const longAgo = esc(new Date(today.getTime() - exports.TODAY_LONG_RUNNING_DAYS * DAY))
+  return [
+    [literal(`CASE WHEN start_date >= ${tomorrow} THEN 1 WHEN start_date < ${longAgo} THEN 2 ELSE 0 END`), 'ASC'],
+    [literal(`CASE WHEN start_date >= ${tomorrow} THEN NULL ELSE start_date END`), 'DESC'],
+    ['start_date', 'ASC'],
+    ['end_date', 'ASC'],
+    ['id', 'ASC']
+  ]
 }
 
 /* eslint-disable camelcase */
@@ -472,6 +495,12 @@ exports.fetchWithUser = function* (offset = 0, limit = 20, start, end, uid) {
 };
 
 /* eslint-disable camelcase */
+// 月曆一律用台北日期算，不看伺服器時區（伺服器設成 UTC 時，台北 0 點的活動才不會算到前一天）
+function tpe (v) {
+  const isParts = v && typeof v === 'object' && !(v instanceof Date)
+  return isParts ? moment.utc(v).utcOffset(480, true) : moment(v).utcOffset(480)
+}
+
 exports.countPerDayInMonth = function *(year, month) {
   const out = []
   const startDateOut = []
@@ -480,11 +509,11 @@ exports.countPerDayInMonth = function *(year, month) {
   let totalDays
 
   if (!_year) {
-    totalDays = moment().endOf('month').date()
-    _year = moment().year()
-    _month = moment().month() + 1
+    totalDays = tpe().endOf('month').date()
+    _year = tpe().year()
+    _month = tpe().month() + 1
   } else {
-    totalDays = moment({
+    totalDays = tpe({
       year: _year,
       month: _month - 1,
       day: 1
@@ -498,12 +527,12 @@ exports.countPerDayInMonth = function *(year, month) {
       status: 0,
       start_date: {
         [Op.between]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -521,12 +550,12 @@ exports.countPerDayInMonth = function *(year, month) {
       status: 0,
       start_date: {
         [Op.notBetween]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -535,12 +564,12 @@ exports.countPerDayInMonth = function *(year, month) {
       },
       end_date: {
         [Op.between]: [
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: 1
           }).startOf('day')),
-          new Date(moment({
+          new Date(tpe({
             year: _year,
             month: _month - 1,
             day: totalDays
@@ -557,14 +586,14 @@ exports.countPerDayInMonth = function *(year, month) {
     where: {
       status: 0,
       start_date: {
-        [Op.lt]: new Date(moment({
+        [Op.lt]: new Date(tpe({
           year: _year,
           month: _month - 1,
           day: 1
         }).startOf('day'))
       },
       end_date: {
-        [Op.gt]: new Date(moment({
+        [Op.gt]: new Date(tpe({
           year: _year,
           month: _month - 1,
           day: totalDays
@@ -575,8 +604,8 @@ exports.countPerDayInMonth = function *(year, month) {
   })
 
   startItems.forEach(item => {
-    const start = moment(new Date(item.startDate)).date()
-    const _diff = moment(new Date(item.endDate))
+    const start = tpe(new Date(item.startDate)).date()
+    const _diff = tpe(new Date(item.endDate))
       .diff(new Date(item.startDate), 'days')
 
     if (_diff >= 0) {
@@ -595,13 +624,14 @@ exports.countPerDayInMonth = function *(year, month) {
       }
     }
 
-    startDateOut[start] = 1
+    // 當天開始的活動數（原本只記 1，月曆要顯示數字）
+    startDateOut[start] = (startDateOut[start] || 0) + 1
   })
 
   endItems.forEach(item => {
     const start = 1
-    const _diff = moment(new Date(item.endDate))
-      .diff(moment(new Date(item.endDate)).startOf('month'), 'days')
+    const _diff = tpe(new Date(item.endDate))
+      .diff(tpe(new Date(item.endDate)).startOf('month'), 'days')
 
     if (_diff >= 0) {
       for (const i of range(start, start + _diff + 1)) {
@@ -616,12 +646,12 @@ exports.countPerDayInMonth = function *(year, month) {
 
   duringItems.forEach(item => {
     const start = 1
-    const _diff = moment({
+    const _diff = tpe({
       year: _year,
       month: _month - 1,
       day: totalDays
     })
-    .diff(moment({
+    .diff(tpe({
       year: _year,
       month: _month - 1,
       day: 1

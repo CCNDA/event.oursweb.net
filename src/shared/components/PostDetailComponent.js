@@ -3,18 +3,19 @@ import { a11yText } from 'shared/utils/a11y-text'
 import GMap from 'shared/components/addon/maps/gmap'
 import { isEmpty } from 'lodash'
 import moment from 'moment'
-import { getFileName, getFileExt, checkImageFile } from 'shared/utils/file-utils'
+import { getFileExt, checkImageFile, attachmentLabel } from 'shared/utils/file-utils'
 import classNames from 'classnames'
 import { PostPropArray } from 'shared/utils/forms'
 import { at } from 'lodash'
 import { Link } from 'react-router'
 import { originLocaleName, fixLocaleName } from 'shared/utils/locale-utils'
-import Linkify from 'react-linkify'
+import { renderLinkified } from 'shared/utils/linkify-utils'
 import ADContent from './ADContent'
 import EventFacts from './EventFactsComponent'
 import Carousel from 'nuka-carousel'
 import { Lightbox } from 'shared/components/addon/lightbox'
 import { registerUrl } from 'shared/utils/og-utils'
+import { safeHttpHref } from 'shared/utils/url-text'
 import LineShareButton from './LineShareButton'
 import {
   toMoment,
@@ -70,9 +71,6 @@ export default class Post extends Component {
 
   parseContent (content) {
     const ent = require('ent')
-    const linkProps = {
-      'target': '_blank'
-    }
     if (content) {
       return (
         content.replace(/^\"|\"$/g, '').split('\n').map((t, i) => {
@@ -90,7 +88,7 @@ export default class Post extends Component {
               </p>
             )
           }
-          return <p key={i}><Linkify properties={linkProps}>{text}</Linkify></p>
+          return <p key={i}>{renderLinkified(text, 'p' + i + '-')}</p>
         })
       )
     }
@@ -148,7 +146,9 @@ export default class Post extends Component {
   }
 
   renderRegisterInfo (detail) {
-    if (!detail.url) return <div></div>
+    // 只放行 http／https；javascript: 這類不畫按鈕
+    const registerHref = safeHttpHref(detail.url)
+    if (!registerHref) return <div></div>
 
     const Translate = require('react-translate-component')
     const open = toMoment(detail.openDate)
@@ -160,7 +160,7 @@ export default class Post extends Component {
         <div className="register-info">
           <div className="ui hidden divider"></div>
           <a className="ui fluid large orange button"
-            href={detail.url} target="_blank">
+            href={registerHref} target="_blank" rel="noopener noreferrer">
             <Translate content="post.detail.open" />
           </a>
         </div>
@@ -396,7 +396,7 @@ export default class Post extends Component {
                       <ul className="fileList">
                       {
                         files && !isEmpty(files)
-                        && files.map(function (file, i) {
+                        && files.map((file, i) => {
                           return (
                             <li
                               key={i}>
@@ -409,7 +409,7 @@ export default class Post extends Component {
                                   href={'/uploads/' + file}>
                                   <div >
                                     <div className="fileName">
-                                      { getFileName(file) }
+                                      { attachmentLabel(file, i, (key, opts) => a11yText(this.context, key, opts)) }
                                     </div>
                                 </div>
                                 </a>

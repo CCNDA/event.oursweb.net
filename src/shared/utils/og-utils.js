@@ -1,6 +1,8 @@
 // 活動頁分享卡與報名按鈕用的小工具（小薇 12/22 工單 A1～A3，熊叔叔 12/22 按「照做」）
 // 純函式、不碰 DOM：伺服器算 <meta>、瀏覽器畫按鈕都用這一份，tests/notice-test.js 直接測。
 
+import { firstHttpUrl } from './url-text'
+
 const IMAGE_RE = /\.(jpe?g|png|gif|webp)$/i
 const ENTITIES = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" }
 
@@ -44,14 +46,12 @@ export function ogDescription (content, max = 80) {
 }
 
 // A2：一行裡有【報名】（字中間可以有半形／全形空白），後面接 http(s) 網址 → 回那個網址；沒有回 null
-// 網址取到空白或全形標點為止，結尾的句號、括號不算
-const REGISTER_RE = /【[\s　]*報[\s　]*名[\s　]*】.*?(https?:\/\/[^\s　<>"'，。、；）」』】]+)/i
+// 網址到哪裡為止，跟內文連結用同一套規則（url-text.js）
+const REGISTER_RE = /【[\s　]*報[\s　]*名[\s　]*】(.*)/i
 export function registerUrl (line) {
   if (typeof line !== 'string') return null
   const m = REGISTER_RE.exec(line)
-  if (!m) return null
-  const url = m[1].replace(/[.,;:!?)\]]+$/, '')
-  return /^https?:\/\/[^/\s]+/i.test(url) ? url : null
+  return m ? firstHttpUrl(m[1]) : null
 }
 
 // A3：LINE 分享（官方網址；不用 react-line-social，那個只在瀏覽器載入外部 script、伺服器畫不出來）

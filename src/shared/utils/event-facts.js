@@ -3,6 +3,8 @@
 // 只能從內文「時間：」「費用：」這種有標籤的行讀；讀不準就不給（寧可少，不給錯的）。
 // 伺服器（seo.js）與活動頁元件（EventFacts）共用，所以只用純 JS、不碰 DOM。
 
+import { firstHttpUrl, safeHttpHref } from './url-text'
+
 // 分類：prop 數字 → i18n 鍵（順序同 shared/utils/forms.js 的 PostPropArray）
 export const PROP_KEYS = ['announcement', 'ceremony', 'mission', 'gospel', 'arts', 'ministry',
   'fellowship', 'society', 'community', 'family', 'bibleStudy']
@@ -37,7 +39,6 @@ const RE = {
   // 行首符號放寬到 12 個 UTF-16 單位：真資料有「👨🏻‍💼 講師：」（膚色＋ZWJ 組合 emoji 就占 7 個）
   speaker: labelRe('特別|特邀|邀請|專題|大會|培訓|分享', '(?:講員|講師|主講人|主講|講者|嘉賓|主領)', '^[^\u4e00-\u9fffA-Za-z0-9]{0,12}')
 }
-const URL_RE = /https?:\/\/[^\s<>"'，。；、）)】」』》！!]+/
 
 function cut (s, max) {
   const chars = Array.from(s)
@@ -58,8 +59,8 @@ function findRegisterUrl (lines) {
     const line = lines[i]
     if (!/報名/.test(line) || /截止報名|報名截止/.test(line)) continue
     if (!RE.register.test(line) && !/【報名】/.test(line)) continue
-    const m = URL_RE.exec(line)
-    if (m) return m[0]
+    const url = firstHttpUrl(line)
+    if (url) return url
   }
   return null
 }
@@ -273,7 +274,7 @@ export function eventFacts (post) {
 
   const performers = parsePerformers(findLabeled(lines, RE.speaker))
   const registerUrl = findRegisterUrl(lines)
-  const link = isHttpUrl(post.url) ? post.url.trim() : null
+  const link = safeHttpHref(post.url)
 
   return {
     startYmd,

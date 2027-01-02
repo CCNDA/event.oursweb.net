@@ -38,6 +38,7 @@ export default class Wall extends Component {
             isFetching={loading}
             diff={127}
             defaultLocale={this.props.defaultLocale}
+            useWindowScroll
           />
           {loading && isEmpty(post.posts) && (
             <div className="ui segment basic has-header">

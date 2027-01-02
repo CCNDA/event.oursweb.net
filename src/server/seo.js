@@ -374,7 +374,7 @@ export function llmsTxt (upcoming) {
   out.push(`由${ORG.name}（CCNDA）維運。每則活動頁都有「重點摘要」（時間、地點、對象、費用、報名）與 schema.org Event 結構化資料。`, '')
   out.push('## 主要頁面', '')
   out.push(`- [首頁](${canonicalUrl('/')}): 最新活動`)
-  out.push(`- [今日活動](${canonicalUrl('/w/today')}): 今天進行中的活動`)
+  out.push(`- [今天與近期活動](${canonicalUrl('/w/today')}): 今天進行中的活動在前，接著是即將舉行的活動`)
   out.push(`- [行事曆](${canonicalUrl('/w/cal')}): 依日期瀏覽`)
   out.push(`- [分類](${canonicalUrl('/w/cprop')}): 十種活動分類`)
   out.push('', '## 分類', '')

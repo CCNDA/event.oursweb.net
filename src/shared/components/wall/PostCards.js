@@ -47,13 +47,16 @@ export default class PostCards extends Component {
     hasMore: PropTypes.bool.isRequired,
     diff: PropTypes.number.isRequired,
     isFetching: PropTypes.bool.isRequired,
-    threshold: PropTypes.number
+    threshold: PropTypes.number,
+    // true：不做內層固定高度捲動框，整頁自然捲動，捲到接近底部再載入下一頁（/w/today、/w/cprop/:cprop）
+    useWindowScroll: PropTypes.bool
   }
 
   static defaultProps = {
     diff: 0,
     isFetching: false,
-    threshold: 540
+    threshold: 540,
+    useWindowScroll: false
   }
 
   constructor (props) {
@@ -84,6 +87,11 @@ export default class PostCards extends Component {
   }
 
   shouldComponentUpdate = shouldPureComponentUpdate
+
+  componentDidUpdate () {
+    // 整頁捲動版：載完一頁後清單還不夠長（捲不動）時，直接再補一頁
+    if (this.props.useWindowScroll && !!this.props.hasMore) this.handleWindowInfiniteLoad()
+  }
 
   componentWillUnmount () {
     window.removeEventListener('resize', this.handleResize)
@@ -125,7 +133,28 @@ export default class PostCards extends Component {
     }
   }
 
+  // 整頁捲動版：清單底部離視窗底部不到 threshold 就載入下一頁
+  handleWindowInfiniteLoad = () => {
+    const nodeList = ReactDOM.findDOMNode(this.refs.scrollList)
+    if (!nodeList || this.state.triggered || this.props.isFetching) return
+    const remaining = nodeList.getBoundingClientRect().bottom - window.innerHeight
+    if (remaining < this.props.threshold) {
+      this.setState({ triggered: true })
+      this.props.loadFunc()
+    }
+  }
+
   fastScrollLoop = () => {
+    if (this.props.useWindowScroll) {
+      const scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0
+      if (this.lastPosition !== scrollTop) {
+        this.lastPosition = scrollTop
+        if (!!this.props.hasMore) this.handleWindowInfiniteLoad()
+      }
+      this.rafId = window.requestAnimationFrame(this.fastScrollLoop)
+      return false
+    }
+
     const nodeScroll = ReactDOM.findDOMNode(this.refs.scroll)
 
     if (nodeScroll) {
@@ -156,16 +185,18 @@ export default class PostCards extends Component {
     )
   }
 
+  // 整頁捲動時不能給 initialIndex：react-list 一載入就會把整個視窗捲到清單開頭，第一張卡被固定選單蓋住
   renderScrollList = (type, useTranslate3d) => {
     return (
       <ReactList
         ref="scrollList"
         threshold={60}
         pageSize={240}
-        initialIndex={0}
+        initialIndex={this.props.useWindowScroll ? undefined : 0}
         itemRenderer={this.renderItem}
         length={this.props.posts.length}
         type={type}
+        scrollParentGetter={this.props.useWindowScroll ? () => window : undefined}
         useTranslate3d={useTranslate3d} />
     )
   }
@@ -178,7 +209,19 @@ export default class PostCards extends Component {
       'scrollable'
     )
 
-    if (process.env.BROWSER && cards.length > 0) {
+    if (process.env.BROWSER && cards.length > 0 && this.props.useWindowScroll) {
+      const isIE = detectIE()
+      return (
+        <div className="ui window-scroll">
+          {this.renderScrollList('variable', !isIE || isIE > 11)}
+          {this.props.isFetching && (
+            <div className="scroll-spinner" style={{ margin: '1em auto' }}>
+              <div className="bounce1"></div><div className="bounce2"></div><div className="bounce3"></div>
+            </div>
+          )}
+        </div>
+      )
+    } else if (process.env.BROWSER && cards.length > 0) {
       const containerHeight = this.state.windowHeight - this.props.diff
       const isIE = detectIE()
       if (!isIE || isIE > 11) {
