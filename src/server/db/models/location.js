@@ -27,8 +27,12 @@ module.exports = (sequelize, Sequelize) => {
         }
       },
       validate: {
+        // set() 已經把 [lng, lat] 包成 GeoJSON Point，這裡拿到的是包好的物件。
+        // 2025-06 改成 validate 以後一直當陣列檢查，每次都判失敗，locations 就沒再寫入。
         isCoordinateArray(value) {
-          if (value !== null && (!isArray(value) || value.length !== 2)) {
+          if (value === null) return;
+          const coords = (value && !isArray(value) && value.type === 'Point') ? value.coordinates : value;
+          if (!isArray(coords) || coords.length !== 2 || !coords.every((n) => typeof n === 'number' && isFinite(n))) {
             throw new Error('Must be an array with a coordinate');
           }
         }

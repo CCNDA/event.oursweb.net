@@ -16,6 +16,15 @@ const Post = db.posts
 const UsersInfo = db.usersInfo
 const Location = db.locations
 
+// 活動已經存好了，地點沒同步到不讓存檔失敗，但一定要留紀錄：2025-06 起就是錯誤被吞掉，附近清單漏了一年半的活動
+function *syncLocation (postId) {
+  try {
+    yield Location.syncPost(postId)
+  } catch (err) {
+    console.error('[locations] 活動地點沒有同步 post#' + postId, err.message)
+  }
+}
+
 // 活動地點欄（Asana 1221892712321486）：發文者可以自己填活動地址，不再一律被主辦單位地址蓋掉。
 // 長度上限都在資料庫欄位內（posts.address／zipcode 是 TEXT，city／country 是 VARCHAR 255）。
 export const VENUE_RULES = {
@@ -242,13 +251,7 @@ export default new Resource('posts', {
 
       const post = yield Post.create(body)
 
-      if (post.id && body.lat && body.lng) {
-        try {
-          yield Location.create(post.id, {
-            geometry: [body.lng , body.lat]
-          })
-        } catch (err) {debug('dev')('Database ERROR: create geometry, postgres ONLY')}
-      }
+      if (post.id) yield* syncLocation(post.id)
 
       this.type = 'json'
       this.status = 201
@@ -351,13 +354,7 @@ export default new Resource('posts', {
 
       const post = yield Post.update(this.params.post, body)
 
-      if (post.id && body.lat && body.lng) {
-        try {
-          yield Location.createOrUpdate(post.id, {
-            geometry: [body.lng , body.lat]
-          })
-        } catch (err) {debug('dev')('Database ERROR: update geometry, postgres ONLY')}
-      }
+      if (post.id) yield* syncLocation(post.id)
 
       this.type = 'json'
       this.status = 201
@@ -378,11 +375,7 @@ export default new Resource('posts', {
 
       const post = yield Post.destroy(this.params.post)
 
-      if (post.id) {
-        try {
-          yield Location.destroy(post.id)
-        } catch (err) {debug('dev')('Database ERROR: destroy geometry, postgres ONLY')}
-      }
+      if (post.id) yield* syncLocation(post.id)
 
       this.type = 'json'
       this.status = 200
