@@ -16,8 +16,11 @@
   </head>
   <body>
     <div id="admin"></div>
-    {% if env.NODE_ENV == 'production' %}
+    {# bundle 一律用 production 設定建置、jquery 是 externals → 測試站也要載全域 jQuery（票 1221811369973129） #}
+    {% if env.NODE_ENV == 'production' or env.NODE_ENV == 'test' %}
     <script src="//code.jquery.com/jquery-2.1.4.min.js"></script>
+    {% endif %}
+    {% if env.NODE_ENV == 'production' %}
     <script type="text/javascript">
       var headID = document.getElementsByTagName("head")[0];
       var cssNode = document.createElement('link');
