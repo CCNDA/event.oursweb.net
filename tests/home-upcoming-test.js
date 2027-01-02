@@ -171,9 +171,14 @@ describe("首頁公告：listWithType 查資料庫", function () {
 })
 
 describe("首頁公告：日期顯示 toShortDateWithYear", function () {
+  // 顯示用的是瀏覽器所在時區；固定成台北，不然差一天也測不出來
+  const TZ = process.env.TZ
+  before(function () { process.env.TZ = "Asia/Taipei" })
+  after(function () { if (TZ === undefined) delete process.env.TZ; else process.env.TZ = TZ })
   it("今年的只顯示 MM/DD；不同年份顯示 YYYY/MM/DD", function () {
     const now = new Date(2026, 11, 25, 12)
-    expect(toShortDateWithYear("2026-12-28 00:00:00 +08:00", now)).to.match(/^12\/2[78]$/)
+    expect(toShortDateWithYear("2026-12-28 00:00:00 +08:00", now)).to.equal("12/28")
+    expect(toShortDateWithYear("2026-12-27T16:00:00.000Z", now)).to.equal("12/28")
     expect(toShortDateWithYear("2027-06-15 12:00:00 +08:00", now)).to.equal("2027/06/15")
     expect(toShortDateWithYear("2017-03-15 12:00:00 +08:00", now)).to.equal("2017/03/15")
     expect(toShortDateWithYear(new Date(2026, 5, 1, 12).toISOString(), now)).to.equal("06/01")

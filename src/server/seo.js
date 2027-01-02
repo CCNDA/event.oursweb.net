@@ -157,7 +157,8 @@ export function taipeiIso (v) {
 // offers：「費用：」讀得準才給（免費 → price 0；單一金額＋看得出幣別 → 那個價錢）
 //   availability／validFrom（Search Console 12/24 非重大問題，Asana 1221714058031752）：
 //   validFrom ＝ 報名開放日期 openDate（沒有才退回活動建立日 createdAt）；
-//   availability ＝ 報名截止日期 closeDate 已過 → SoldOut，否則 InStock（資料庫沒有名額／額滿欄位）
+//   availability ＝ 報名截止日期 closeDate 已過 → SoldOut、還沒到 → InStock；沒有填截止日就不寫（資料庫沒有名額／額滿欄位）
+// endDate：不知道什麼時候結束就不寫，不猜 23:59（小鹿 2027-01-02；Search Console 只是建議填，沒有根據的資料比沒填更糟）
 // now：只給測試用，平常是現在
 export function eventJsonLd (post, now) {
   if (!post || !post.id || !post.title) return null
@@ -170,11 +171,8 @@ export function eventJsonLd (post, now) {
   let endDate = facts.endYmd
   if (facts.clock) {
     startDate = `${startYmd}T${facts.clock.start}+08:00`
-    // 只解出開始時刻 → 結束給當天 23:59（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
-    // （Search Console 12/24「endDate 欄位未填」）
-    endDate = `${startYmd}T${facts.clock.end || '23:59'}+08:00`
-  } else if (!endDate) {
-    endDate = `${startYmd}T23:59+08:00`
+    // 只解出開始時刻 → 不給 endDate（同日裸日期會被當成 00:00，比開始還早；小雙 12/22）
+    endDate = facts.clock.end ? `${startYmd}T${facts.clock.end}+08:00` : null
   }
 
   const images = parseFiles(post.file).filter(isImage).map((f) => `${SITE_BASE}/uploads/` + f.split('/').map(encodeURIComponent).join('/'))   // 檔名可能有空白、中文、# ?（小布 12/19）
@@ -228,9 +226,7 @@ export function eventJsonLd (post, now) {
     // availability 照「這次請求當下」的時間算：活動頁若被 Cloudflare（或任何 CDN）快取，
     // 這個值會停在快取當時，不會在截止後自己變 SoldOut（小布 12/24 審 PR #32）
     const at = parseDate(now) || new Date()
-    offers.availability = close && close.getTime() < at.getTime()
-      ? 'https://schema.org/SoldOut'
-      : 'https://schema.org/InStock'
+    if (close) offers.availability = close.getTime() < at.getTime() ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock'
   }
 
   // 主辦單位：ocname → 發布者會員資料的 ocname → 發布者名稱；純空白的跳過（小雙 12/24：不出空的 Organization）
