@@ -21,6 +21,11 @@ const all = (u) => ({ text: u, button: u, facts: u })
 const KEEP = [ // 整串都是網址
   'https://church611.org/611學房', // 分不出來的保留（小鹿 1/2：上一版把它切斷了）
   'https://example.org/apply聖誕晚會',
+  // 「報名」「下載」可能是網頁名稱，也可能是說明文字，光看字分不出來：保留整串。切掉可能指到別頁，保留最多跟 1.6.0 以前一樣（小秘 1/2）
+  'https://example.org/611報名',
+  'https://example.org/611报名',
+  'https://example.org/apply報名',
+  'http://www.crown.org.tw/bbb下載訂購單填寫',
   'https://example.org/2027報名',
   'https://example.org/a報名/',
   'https://example.org/05報名表.doc',
@@ -40,7 +45,17 @@ const KEEP = [ // 整串都是網址
   'https://nystm.org/uploads/2023/11/2023年冬季本地短宣體驗報名表_fillable_P1-2_revised.pdf'
 ]
 const CUT = [ // 網址、後面直接接的說明文字
+  // 「請報名」只會出現在句子裡，不會是網頁名稱：切掉，按鈕才打得開（小秘 1/2）
   ['https://example.org/apply', '請報名'],
+  ['https://example.org/611', '請報名'],
+  ['https://example.org/611', '或致電報名'],
+  // 前面已經是完整的檔名或編號參數：後面的「下載」「報名」是說明文字
+  ['https://example.org/form.php', '報名'],
+  ['http://www.hkccca.org/topic.php?id=1', '下載報名表格。'],
+  ['http://tinyurl.com/18thlive-lives', '填寫報名表。'],
+  ['http://tncfcc.iwomenweb.org.tw/', ')下載報名表，填具後'],
+  ['http://www.checkinapps.net/web/', ')免費憑票入座'],
+  ['http://www.ccac.ws/cantonese', '地址:'],
   ['http://goo.gl/dKFFJ', '網路報名'],
   ['http://bit.ly/ABSCCCRC', '黑暗不能遮蔽光明'],
   ['https://reurl.cc/V3ADmR', '並至教會辦公室完成繳費報名5/16(日)下午'],
