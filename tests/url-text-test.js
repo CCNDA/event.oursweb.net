@@ -19,6 +19,15 @@ const three = (after) => ({
 const all = (u) => ({ text: u, button: u, facts: u })
 
 const KEEP = [ // 整串都是網址
+  'https://church611.org/611學房', // 分不出來的保留（小鹿 1/2：上一版把它切斷了）
+  'https://example.org/apply聖誕晚會',
+  'https://example.org/2027報名',
+  'https://example.org/a報名/',
+  'https://example.org/05報名表.doc',
+  'https://ifstms.org/project/2025澳門多元文化短宣/',
+  'https://www.taiwanblessing.tw/2021愛在聖誕愛在宜蘭',
+  'http://211.20.140.84/files/2008暑醫療見習營簡章.doc',
+  'http://www.dorcas.org.tw/finaldown/download/20061130103520061230生命重建營報名表.doc',
   'https://example.org/中文活動',
   'https://cccanada.org/意大利希臘土耳其',
   'https://www.ttc.edu.sg/chinese/qicheng/饮于溪水边',
@@ -33,6 +42,14 @@ const KEEP = [ // 整串都是網址
 const CUT = [ // 網址、後面直接接的說明文字
   ['https://example.org/apply', '請報名'],
   ['http://goo.gl/dKFFJ', '網路報名'],
+  ['http://bit.ly/ABSCCCRC', '黑暗不能遮蔽光明'],
+  ['https://reurl.cc/V3ADmR', '並至教會辦公室完成繳費報名5/16(日)下午'],
+  ['https://m.me/hytyilan', '私訊'],
+  ['http://trly.me/u/149', '購票，詳情瀏覽'],
+  ['http://www.ctts.org.tw/dean/recruit.htm', '下載相關表格。'],
+  ['http://61.221.67.93/donwload/20130322list.doc', '寄至cle@rkf.org.tw'],
+  ['https://goo.gl/forms/boEW1CGpPZIqESPR2', '提交報名表，'],
+  ['https://example.org/apply', '请报名'],
   ['https://forms.gle/detutSnsp1hgiTdFA', '網上報名'],
   ['http://www.i-link.org.tw', '下載報名表'],
   ['http://www.cef.org.tw', '或www.walei.net'],
@@ -62,10 +79,9 @@ describe('網址切割：三個地方同一套規則', function () {
     expect(inText('網站 http://更新中')).to.deep.equal([])
   })
 
-  it('已知限制（寫下來，改規則時會看到）：光看字元分不出來的三種', function () {
-    expect(trimUrlText('https://church611.org/611學房')).to.equal('https://church611.org/611')
-    expect(trimUrlText('https://reurl.cc/V3ADmR並至辦公室報名5/16')).to.equal('https://reurl.cc/V3ADmR並至辦公室報名5/16')
+  it('已知限制（跟以前一樣，改規則時會看到）：分不出來的保留整串', function () {
     expect(trimUrlText('https://example.org/apply/請報名')).to.equal('https://example.org/apply/請報名')
+    expect(trimUrlText('http://example.org/a.php?page=1專訪他們')).to.equal('http://example.org/a.php?page=1專訪他們')
   })
 
   it('沒有網址、空值：null', function () {
