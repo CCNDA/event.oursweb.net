@@ -2,43 +2,19 @@
 // 問題：linkify-it 把網址後面緊接的全形標點、中文一起吃進連結，
 //   例「https://example.org/apply（招生資訊）」整串變成連結 → 點下去 404。
 // 做法：仍用 linkify-it 找網址（保留 email、ccnda.org 這種無 scheme 網域），
-//   再把每個比對結果截在「第一個非 ASCII 網址安全字元」，
-//   並去掉結尾不成對的 ) ] 與結尾的 . , ; : ! ? ' " 這類句讀。
+//   再用 url-text.js 的 trimUrlText 切出真正的網址（中文路徑保留、後面接的說明文字不要）。
 // 輸出一律走 React.createElement，文字與 href 由 React 跳脫；只放行 http/https/ftp/mailto。
 import React from 'react'
 import LinkifyIt from 'linkify-it'
 import tlds from 'tlds'
+import { trimUrlText } from './url-text'
+
+export { trimUrlText }
 
 const linkify = new LinkifyIt()
 linkify.tlds(tlds)
 
-// RFC 3986 unreserved + reserved + %（ASCII 網址安全字元）
-const URL_SAFE = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]$/
-const TRAILING_PUNCT = /[.,;:!?'"*]$/
 const SAFE_HREF = /^(https?:\/\/|ftp:\/\/|mailto:)/i
-
-function count (s, ch) {
-  return s.split(ch).length - 1
-}
-
-// 把 linkify-it 抓到的字串修成「真正的網址部分」
-export function trimUrlText (raw) {
-  let end = 0
-  while (end < raw.length && URL_SAFE.test(raw[end])) end++
-  let t = raw.slice(0, end)
-  for (;;) {
-    if (TRAILING_PUNCT.test(t)) {
-      t = t.slice(0, -1)
-    } else if (t.slice(-1) === ')' && count(t, ')') > count(t, '(')) {
-      t = t.slice(0, -1)
-    } else if (t.slice(-1) === ']' && count(t, ']') > count(t, '[')) {
-      t = t.slice(0, -1)
-    } else {
-      break
-    }
-  }
-  return t
-}
 
 function hrefFor (schema, text) {
   if (schema === '') return 'http://' + text

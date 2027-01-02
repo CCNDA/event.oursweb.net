@@ -82,16 +82,21 @@ describe('/w/today 列表：今天進行中的在前，接著即將開始的', f
     app.use(mount('/api/v1', jwtAuth.initialize()))
     app.use(mount('/api/v1', services.v1))
     const server = app.listen()
+    // 把「現在」固定在 NOW，不然過了 2027/01/10 這項就驗不到東西
+    const realList = Post.list
+    let used = 0
+    Post.list = (offset, limit, mode) => { used++; return realList(offset, limit, mode, NOW) }
     try {
       const res = yield call(supertest(server).get('/api/v1/posts').query({ offset: 0, limit: 20 }))
       expect(res.status).to.equal(200)
-      const t = titles(res.body)
-      // API 用的是真正的「現在」，只驗相對順序：已結束的不在、長期刊登在一般活動後面、未來的依開始日
-      expect(t).to.not.include('12/04-12/19 已結束')
-      expect(t).to.not.include('下架的今天活動')
-      expect(t.indexOf('2017～2037 常態公告')).to.equal(t.length - 1)
-      expect(t.indexOf('01/10')).to.be.below(t.indexOf('2027/06 報名'))
+      expect(used).to.equal(1)
+      expect(titles(res.body)).to.deep.equal([
+        '今天晚上', '進行中 12/20 起',
+        '12/26 明天', '12/28', '01/10', '2027/06 報名',
+        '今年整季 10/01 起', '2017～2037 常態公告'
+      ])
     } finally {
+      Post.list = realList
       server.close()
     }
   })

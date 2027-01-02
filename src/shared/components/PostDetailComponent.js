@@ -15,6 +15,7 @@ import EventFacts from './EventFactsComponent'
 import Carousel from 'nuka-carousel'
 import { Lightbox } from 'shared/components/addon/lightbox'
 import { registerUrl } from 'shared/utils/og-utils'
+import { safeHttpHref } from 'shared/utils/url-text'
 import LineShareButton from './LineShareButton'
 import {
   toMoment,
@@ -145,7 +146,9 @@ export default class Post extends Component {
   }
 
   renderRegisterInfo (detail) {
-    if (!detail.url) return <div></div>
+    // 只放行 http／https；javascript: 這類不畫按鈕
+    const registerHref = safeHttpHref(detail.url)
+    if (!registerHref) return <div></div>
 
     const Translate = require('react-translate-component')
     const open = toMoment(detail.openDate)
@@ -157,7 +160,7 @@ export default class Post extends Component {
         <div className="register-info">
           <div className="ui hidden divider"></div>
           <a className="ui fluid large orange button"
-            href={detail.url} target="_blank">
+            href={registerHref} target="_blank" rel="noopener noreferrer">
             <Translate content="post.detail.open" />
           </a>
         </div>
