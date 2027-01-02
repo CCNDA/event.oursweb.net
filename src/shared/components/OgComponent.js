@@ -1,4 +1,5 @@
 import React, { Component, PropTypes } from 'react'
+import { a11yText } from 'shared/utils/a11y-text'
 import { Link } from 'react-router'
 import { isEmpty } from 'lodash'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
@@ -19,6 +20,10 @@ export default class OgComponent extends Component {
     ognearby: PropTypes.object.isRequired,
     defaultLocale: PropTypes.string.isRequired,
     shareInfo: PropTypes.object.isRequired
+  }
+
+  static contextTypes = {
+    translator: PropTypes.object
   }
 
   constructor (props) {
@@ -96,15 +101,19 @@ export default class OgComponent extends Component {
             <div className="ui buttons">
               <FacebookShareButton {...shareInfo}>
                 <FacebookIcon size={shareIconSize} round />
+                <span className="sr-only">{a11yText(this.context, 'a11y.share_facebook')}</span>
               </FacebookShareButton>
               <GooglePlusShareButton {...shareInfo}>
                 <GooglePlusIcon size={shareIconSize} round />
+                <span className="sr-only">{a11yText(this.context, 'a11y.share_google')}</span>
               </GooglePlusShareButton>
               <LinkedinShareButton {...shareInfo}>
                 <LinkedinIcon size={shareIconSize} round />
+                <span className="sr-only">{a11yText(this.context, 'a11y.share_linkedin')}</span>
               </LinkedinShareButton> |
               <TwitterShareButton {...shareInfo}>
                 <TwitterIcon size={shareIconSize} round />
+                <span className="sr-only">{a11yText(this.context, 'a11y.share_twitter')}</span>
               </TwitterShareButton>
               <LineShareButton url={shareInfo.url} size={shareIconSize} />
             </div>

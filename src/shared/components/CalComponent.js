@@ -11,6 +11,12 @@ import ADContent from './ADContent'
 import { fixLocaleName } from 'shared/utils/locale-utils'
 import moment from 'moment'
 
+// B4（小薇 12/25 驗收 1.5.8）：列表／月曆頁原本沒有 H1；跟首頁一樣放一個只給螢幕閱讀器與搜尋引擎看的 H1
+const SR_ONLY = {
+  position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
+  overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0
+}
+
 let unlisten
 let history
 if (process.env.BROWSER) {
@@ -152,6 +158,7 @@ export default class Cal extends Component {
 
     return (
       <main className="ui two column has-header stackable grid container">
+        <h1 style={SR_ONLY}>月曆瀏覽：依日期查詢基督教活動</h1>
         <div className="eight wide computer sixteen wide tablet column">
           <WallButtons />
           <DayPicker

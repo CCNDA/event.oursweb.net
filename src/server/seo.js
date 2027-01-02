@@ -3,6 +3,7 @@
 import hashids from 'src/shared/utils/hashids-plus'
 import { eventFacts, taipeiDate, parseDate, isHttpUrl, PROP_KEYS } from 'src/shared/utils/event-facts'
 import zhHant from 'src/shared/i18n/zh-hant-tw'
+import { ogDescription } from 'src/shared/utils/og-utils'
 
 // 主站網址：canonical 與 sitemap 一律用這個（events.zh.church 的 robots.txt 也指向這裡的 sitemap）
 export const SITE_BASE = 'https://event.oursweb.net'
@@ -144,11 +145,22 @@ function trimmed (v) {
   return typeof v === 'string' ? v.trim() : ''
 }
 
+// 時間點 → 台北時間 "2026-12-24T00:00+08:00"；讀不出來 → null
+export function taipeiIso (v) {
+  const d = parseDate(v)
+  return d ? new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16) + '+08:00' : null
+}
+
 // 活動頁的 schema.org Event。必要欄位（name、startDate）缺就回 null，不輸出半套
 // post 是 /api/v1/posts/:hid 回的樣子：id 已經是編過的 hid 字串、發布者名稱是攤平的 'user.name'
 // 時間：資料庫只有日期（台北午夜）；內文「時間：」讀得準（單日、UTC+8 地區）才給 "2026-12-27T19:30+08:00"，否則只給日期
 // offers：「費用：」讀得準才給（免費 → price 0；單一金額＋看得出幣別 → 那個價錢）
-export function eventJsonLd (post) {
+//   availability／validFrom（Search Console 12/24 非重大問題，Asana 1221714058031752）：
+//   validFrom ＝ 報名開放日期 openDate（沒有才退回活動建立日 createdAt）；
+//   availability ＝ 報名截止日期 closeDate 已過 → SoldOut、還沒到 → InStock；沒有填截止日就不寫（資料庫沒有名額／額滿欄位）
+// endDate：不知道什麼時候結束就不寫，不猜 23:59（小鹿 2027-01-02；Search Console 只是建議填，沒有根據的資料比沒填更糟）
+// now：只給測試用，平常是現在
+export function eventJsonLd (post, now) {
   if (!post || !post.id || !post.title) return null
   const facts = eventFacts(post)
   const startYmd = facts && facts.startYmd
@@ -208,6 +220,13 @@ export function eventJsonLd (post) {
       priceCurrency: facts.offerCurrency,
       url: reg ? reg[1] : url
     }
+    const validFrom = taipeiIso(post.openDate) || taipeiIso(post.createdAt)
+    if (validFrom) offers.validFrom = validFrom
+    const close = parseDate(post.closeDate)
+    // availability 照「這次請求當下」的時間算：活動頁若被 Cloudflare（或任何 CDN）快取，
+    // 這個值會停在快取當時，不會在截止後自己變 SoldOut（小布 12/24 審 PR #32）
+    const at = parseDate(now) || new Date()
+    if (close) offers.availability = close.getTime() < at.getTime() ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock'
   }
 
   // 主辦單位：ocname → 發布者會員資料的 ocname → 發布者名稱；純空白的跳過（小雙 12/24：不出空的 Organization）
@@ -380,6 +399,32 @@ export function llmsTxt (upcoming) {
 
 // 依網址與已載入的 store 狀態算出這一頁的 head 資訊（appView.js 用）
 // opts.routeNotFound：appView 判斷這個網址落到 <Route path="*">（沒定義的路徑）
+// GSC「重複網頁」（小薇 12/28 R-mira-1228-05）：同一頁有好幾個網址都回 200
+// - /home 跟 / 是同一頁 → 一律 301 到 /
+// - 路由是大小寫不分的（/W/…、/C/…、/HOME 都進得去），canonical 又照抄網址 → 大寫的路由字 301 到小寫
+//   只改「路由字」（w、c、cal、cprop…），不動活動代碼：/w/d5eG9tdj 的代碼分大小寫（/w/D5EG9TDJ 是另一則／404）
+// 不放 'home'：/home、/HOME 上面那行已轉 /；/HOME/foo 這種無效路徑直接 404，不先轉一次 /home/foo（小雙 12/28 建議 2）
+const ROUTE_HEADS = ['search', 'nearby', 'login', 'logout', 'signup', 'w', 'post', 'manage', 'password', 'c', 'twb', 'sync']
+const W_WORDS = ['today', 'cal', 'cprop']
+const POST_WORDS = ['edit', 'ring']
+const FIXED_PAIRS = { twb: 'login', sync: 'token' }
+export function normalizedPath (pathname) {
+  if (typeof pathname !== 'string' || pathname.charAt(0) !== '/') return null
+  if (/^\/home\/?$/i.test(pathname)) return '/'
+  const segs = pathname.split('/')
+  const head = (segs[1] || '').toLowerCase()
+  if (ROUTE_HEADS.indexOf(head) < 0) return null
+  segs[1] = head
+  if (head === 'w' && segs[2] && W_WORDS.indexOf(segs[2].toLowerCase()) >= 0) segs[2] = segs[2].toLowerCase()
+  if (head === 'post' && segs[3] && POST_WORDS.indexOf(segs[3].toLowerCase()) >= 0) segs[3] = segs[3].toLowerCase()
+  if (FIXED_PAIRS[head] && segs[2] && segs[2].toLowerCase() === FIXED_PAIRS[head]) segs[2] = segs[2].toLowerCase()
+  const out = segs.join('/')
+  return out === pathname ? null : out
+}
+
+// 功能頁（登入、註冊、登出、搜尋結果…）不收錄：noindex、不出 canonical；仍回 200 給人用
+const NOINDEX_PATHS = /^\/(login|signup|logout|search|manage|password|post|twb\/login|sync\/token)(\/|$)/
+
 export function pageSeo (pathname, state, opts) {
   const out = {
     canonical: canonicalUrl(pathname),
@@ -389,7 +434,9 @@ export function pageSeo (pathname, state, opts) {
     breadcrumbLd: null,
     ogTitle: null,    // 有值時樣板的 og:title 用它（B5：活動頁 og:title 只放活動名稱，不帶「｜站名」）
     status: null,     // 有值時 appView 用它當 HTTP 狀態（找不到活動 404、讀取失敗 503）
-    robots: null      // 有值時樣板出 <meta name="robots">
+    robots: null,     // 有值時樣板出 <meta name="robots">
+    ogDescription: null, // B4（小薇 12/25）：有值時樣板出 og:description（活動頁由 PostDetailHandler 自己出，這裡留 null）
+    ogImage: null        // B4：有值時樣板出 og:image（首頁、活動頁由 Helmet 自己出，這裡留 null 免得重複）
   }
   // B3（小薇 12/23 工單）：沒定義的路徑 → 404＋noindex、不出 canonical（原本 200 軟 404，例 /e/、/sitemap_index.xml）
   if (opts && opts.routeNotFound) {
@@ -398,12 +445,41 @@ export function pageSeo (pathname, state, opts) {
     out.status = 404
     return out
   }
+  // B4：一般頁（列表、月曆、分類…）也要有 og:description、og:image，分享預覽才不會空白
+  out.ogDescription = SITE_DESCRIPTION
+  // 首頁（含 /home/ 帶尾斜線，React Router 一樣會配到 HomeHandler）og:image 由 Helmet 出（小雙 12/25 審 ff264e3 第 3 點）
+  out.ogImage = /^\/(?:home\/?)?$/.test(pathname || '') ? null : SITE_BASE + '/images/oursevents@2x.png'
+  if (NOINDEX_PATHS.test(pathname || '')) {
+    out.canonical = null
+    out.robots = 'noindex'
+    return out
+  }
   const detail = state && state.post && state.post.detail
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
-  const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
-  if (c && propName(c[1]) && Number(c[1]) > 0) {
-    out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
+  // 分類頁只有 1～10：/w/cprop/11、/w/cprop/0、/w/cprop/abc 原本 200 空頁（軟 404）→ 404＋noindex
+  const c = /^\/w\/cprop\/([^/]+)\/?$/.exec(pathname || '')
+  if (c) {
+    // 不收前導零：/w/cprop/01 跟 /w/cprop/1 是同一頁，canonical 會不一致 → 直接 404（小雙 12/28 建議 3）
+    if (/^[1-9]\d*$/.test(c[1]) && propName(c[1])) {
+      out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
+      return out
+    }
+    out.canonical = null
+    out.robots = 'noindex'
+    out.status = 404
+    return out
+  }
+  // 機構頁 /c/:cid：API 讀完、這個機構一則公開活動都沒有（含不是數字的 cid）→ 404＋noindex
+  // 只看「讀完而且是這個 cid」的結果；讀取失敗（errors）照舊，不因一時故障判 404
+  // API 正常回空一定帶 oginfo: { cid }：要求 oginfo.cid 對得上，錯誤訊息是空字串時（errors 判不出來）也不會誤判 404（小雙 12/28 建議 1）
+  const o = /^\/c\/([^/]+)\/?$/.exec(pathname || '')
+  const og = state && state.og
+  if (o && og && String(og.cid) === o[1] && og.isFetching === false && Array.isArray(og.data) && og.data.length === 0 &&
+      og.oginfo && String(og.oginfo.cid) === o[1] && !og.oginfo.ocname && !(og.errors && Object.keys(og.errors).length)) {
+    out.canonical = null
+    out.robots = 'noindex'
+    out.status = 404
     return out
   }
   // 只在活動頁、而且 store 裡的活動就是網址這一則時用（/w/cal 等固定頁、找不到的活動照全站預設）
@@ -411,6 +487,10 @@ export function pageSeo (pathname, state, opts) {
     out.canonical = canonicalUrl('/w/' + m[1])
     out.description = summary(detail.content) || SITE_DESCRIPTION
     out.ogTitle = String(detail.title || '').trim() || null
+    // 活動頁的 og:description／og:image 由 PostDetailHandler（Helmet）出；
+    // 但內文去標籤後是空的，Helmet 不出 og:description → 這裡保留站台說明（小雙 12/25 審 ff264e3 第 2 點）
+    out.ogDescription = ogDescription(detail.content) ? null : SITE_DESCRIPTION
+    out.ogImage = null
     const ld = eventJsonLd(detail)
     out.jsonLd = ld ? jsonLdString(ld) : null
     const crumbs = [['首頁', '/']]
@@ -428,6 +508,10 @@ export function pageSeo (pathname, state, opts) {
     out.robots = detailStatus === 404 ? 'noindex' : null
     // 404：API 說沒有這則（含不是合法 hid 的網址）；其他（API 讀資料庫出錯 403、連不上）→ 503 請爬蟲晚點再來，不要因為一時故障被移出索引
     out.status = detailStatus === 404 ? 404 : 503
+    // 讀不到的活動頁：PostDetailHandler 仍會用 Helmet 出一個站台 og:image，這裡不再出，免得重複；
+    // og:description 跟 /e/ 那種 404 一樣不出（小雙 12/25 審 ff264e3 第 1 點）
+    out.ogDescription = null
+    out.ogImage = null
   }
   return out
 }
