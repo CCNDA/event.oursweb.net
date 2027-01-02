@@ -1,6 +1,7 @@
 const bcrypt = require('co-bcryptjs')
 const hashids = require('src/shared/utils/hashids-plus')
 const models = require('src/server/db/models')
+const co = require('co')
 import moment from 'moment'
 import {
   isFinite,
@@ -9,55 +10,56 @@ import {
   camelCase
 } from 'lodash'
 
-exports.create = function* (postId, info) {
-  const fillable = [
-    'postId',
-    'geometry'
-  ]
-  if (!isFinite(+postId)) return false
-  info.postId = postId
-  return yield models.locations.create(info, {
-    fields: fillable
-  })
+const strictNum = function (v) {
+  if (typeof v === 'number') return v
+  if (typeof v === 'string' && v.trim() !== '') return Number(v.trim())
+  return NaN
 }
 
-exports.createOrUpdate = function* (postId, info) {
-  if (!isFinite(+postId)) return false
-  const location = yield models.locations.findOne({
-    where: {
-      postId: postId
-    }
-  })
-
-  if (!location) {
-    const fillable = [
-      'postId',
-      'geometry'
-    ]
-    info.postId = postId
-    return yield models.locations.create(info, {
-      fields: fillable
-    })
-  } else {
-    const fillable = [
-      'geometry'
-    ]
-    return yield location.update(info, {
-      fields: fillable
-    })
-  }
+/* 活動的 lat/lng → locations 用的 [lng, lat]；不是有效經緯度回 null。
+   條件要跟 deploy/sql/2027-01-02_locations_sync.sql、check_locations.sql 一樣。 */
+const pointFrom = exports.pointFrom = function (lat, lng) {
+  const la = strictNum(lat)
+  const ln = strictNum(lng)
+  if (!isFinite(la) || !isFinite(ln)) return null
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return null
+  if (la === 0 && ln === 0) return null
+  return [ln, la]
 }
 
-exports.destroy = function* (postId) {
-  if (!isFinite(+postId)) return false
-  const location = yield models.locations.findOne({
-    where: {
-      postId: postId
+/* 新增、修改、刪除活動以後，讓 locations（附近清單只查這張表）跟活動一致。只在 PostGIS 有用，其他回 'skip'。
+   不收呼叫端的經緯度，一律重讀活動表：兩個人同時改同一個活動時，先存的人可能比較晚跑到這裡，用他手上的會蓋回舊位置。
+   ① 先鎖住活動那一列，同一個活動的同步就會排隊，後面的一定讀到最後存的；
+   ② 再寫 locations。這要是另外一句：同一句裡看不到排隊時別人剛寫好的列。
+   鎖用 FOR NO KEY UPDATE：locations.post_id 有外鍵，用 FOR UPDATE 會跟正在跑的 SQL 檔互相等。
+   靠部分唯一索引 locations_post_id_key 保證一個活動一列，要先跑 2027-01-02_locations_sync.sql。
+   錯誤往外丟，呼叫端記 log；漏掉的由每日核對（deploy/check-locations.sh）抓出來。 */
+exports.syncPost = function* (postId) {
+  const { sequelize } = models
+  const { QueryTypes } = sequelize
+  if (sequelize.options.dialect !== 'postgres') return 'skip'
+  const id = strictNum(postId)
+  if (!Number.isSafeInteger(id) || id <= 0) return 'skip'
+
+  return yield sequelize.transaction({ isolationLevel: 'READ COMMITTED' }, co.wrap(function* (transaction) {
+    yield sequelize.query("SET LOCAL lock_timeout = '10s'", { transaction })
+    const rows = yield sequelize.query(
+      'SELECT lat, lng, deleted_at FROM posts WHERE id = $id::bigint FOR NO KEY UPDATE',
+      { type: QueryTypes.SELECT, bind: { id }, transaction })
+    const post = rows[0]
+    const point = post && !post.deleted_at ? pointFrom(post.lat, post.lng) : null
+    if (!point) {
+      yield sequelize.query('DELETE FROM locations WHERE post_id = $id::bigint AND deleted_at IS NULL', { bind: { id }, transaction })
+      return 'removed'
     }
-  })
-  return yield location.destroy({
-    force: true
-  })
+    yield sequelize.query(
+      `INSERT INTO locations (post_id, geometry, created_at, updated_at)
+       VALUES ($id::bigint, ST_SetSRID(ST_MakePoint($lng::float8, $lat::float8), 4326), now(), now())
+       ON CONFLICT (post_id) WHERE deleted_at IS NULL
+       DO UPDATE SET geometry = excluded.geometry, updated_at = excluded.updated_at`,
+      { bind: { id, lng: point[0], lat: point[1] }, transaction })
+    return 'saved'
+  }))
 }
 
 /* 附近查詢的參數：一律轉成數字、檢查範圍，不合格回 null（呼叫端回空結果）。
@@ -66,12 +68,6 @@ exports.destroy = function* (postId) {
 const NEARBY_MAX_DIST = exports.NEARBY_MAX_DIST = 50000
 const NEARBY_MAX_LIMIT = exports.NEARBY_MAX_LIMIT = 100
 const NEARBY_DEFAULT_LIMIT = 20
-
-const strictNum = function (v) {
-  if (typeof v === 'number') return v
-  if (typeof v === 'string' && v.trim() !== '') return Number(v.trim())
-  return NaN
-}
 
 const nearByParams = exports.nearByParams = function (limit, pattern) {
   if (!pattern || typeof pattern !== 'object') return null
@@ -123,6 +119,8 @@ exports.nearBy = function* (limit, pattern) {
                WHERE ST_DWithin(geometry, poi, $dist::float8)
                      AND posts.end_date >= $todayStart::timestamptz
                      AND posts.status = $status::int
+                     AND posts.deleted_at IS NULL
+                     AND locations.deleted_at IS NULL
                ORDER BY ST_Distance(geometry, poi)
                LIMIT $limit::int;`
 
