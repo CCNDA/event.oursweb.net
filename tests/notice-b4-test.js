@@ -134,10 +134,10 @@ describe('B4：整頁（真的 API＋appView）', function () {
     expect(count(res.text, OG_IMAGE)).to.equal(1)
   })
 
-  it('/home/：og:image 只有一個', function *() {
+  it('/home/：301 到首頁（GSC 重複網頁），不另外出一頁', function *() {
     const res = yield call(supertest(server).get('/home/'))
-    expect(res.status).to.equal(200)
-    expect(count(res.text, OG_IMAGE)).to.equal(1)
+    expect(res.status).to.equal(301)
+    expect(res.headers.location).to.match(/^(https?:\/\/[^/]+)?\/$/)
   })
 
   it('不存在的活動頁：404，og:image 只有一個、沒有站台 og:description', function *() {

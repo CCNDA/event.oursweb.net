@@ -179,7 +179,7 @@ describe('搜尋頁與頂端搜尋框（整頁 SSR：真的 API＋appView）', f
   }
 
   it('頂端搜尋框：GET /search 表單、name=q、提示字、aria-label、放大鏡是 submit 按鈕', function *() {
-    const res = yield page('/home')
+    const res = yield page('/')
     expect(res.status).to.equal(200)
     const h = appHtml(res.text)
     expect(h).to.match(/<form[^>]*class="item header-search"[^>]*role="search"[^>]*action="\/search"[^>]*method="get"/)
@@ -190,7 +190,7 @@ describe('搜尋頁與頂端搜尋框（整頁 SSR：真的 API＋appView）', f
   })
 
   it('手機選單有「活動月曆」與「搜尋」', function *() {
-    const h = appHtml((yield page('/home')).text)
+    const h = appHtml((yield page('/')).text)
     const mobile = h.slice(h.indexOf('tablet mobile only row'))
     expect(mobile).to.match(/href="\/w\/cal"[^>]*>(<[^>]+>)*活動月曆/)
     expect(mobile).to.match(/href="\/search"[^>]*>(<[^>]+>)*搜尋</)

@@ -91,7 +91,8 @@ export default class Search extends Component {
                   content="search.title"
                   keyword={tongwenAutoStr(query, this.props.defaultLocale)}/>
               </h4>)}
-            {!!query && !loading && isEmpty(data)
+            {/* 失敗不念「找不到」：下面另有 role="alert" 會念「暫時無法搜尋」 */}
+            {!!query && !loading && !failed && isEmpty(data)
               && (<Translate content="search.empty" className="sr-only" />)}
           </div>
           <div className="row">
