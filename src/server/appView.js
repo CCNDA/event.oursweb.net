@@ -21,7 +21,7 @@ import co from 'co'
 import { publicUrl as r2PublicUrl } from 'src/server/r2'
 import { resolveUploadPath, uploadKeyOf } from 'src/server/uploadPath'
 import { siteVersion } from 'src/server/version'
-import { pageSeo, buildSitemaps, llmsTxt, decodeEntities, jsonLdString } from 'src/server/seo'
+import { pageSeo, buildSitemaps, llmsTxt, decodeEntities, jsonLdString, normalizedPath } from 'src/server/seo'
 import { loadPublicForSitemap, loadUpcomingForLlms } from 'src/server/db/dao/posts/postsProvider'
 import ReduxUniversalResolver from 'shared/utils/redux-universal-resolver'
 import { TranslatorInit } from './translator-helper'
@@ -174,6 +174,15 @@ export default function(app) {
   )
 
   app.use(function*() {
+    // GSC 重複網頁：/home → /、大寫路由字 → 小寫，用 301 讓搜尋引擎只記一個網址（query 原樣帶著）
+    if (this.method === 'GET' || this.method === 'HEAD') {
+      const to = normalizedPath(this.path)
+      if (to) {
+        this.status = 301
+        this.redirect(to + (this.search || ''))
+        return
+      }
+    }
     let isCashed = this.cashed ? yield* this.cashed() : false
     if (!isCashed) {
       const reducer = combineReducers(reducers)

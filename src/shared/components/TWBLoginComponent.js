@@ -57,7 +57,7 @@ export default class TWBLogin extends Component {
         if (nextPathname) {
           path = nextPathname
         } else {
-          path = '/home'
+          path = '/'
         }
       }
       this.releaseTimeout =

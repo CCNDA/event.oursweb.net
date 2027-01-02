@@ -403,6 +403,32 @@ export function llmsTxt (upcoming) {
 
 // 依網址與已載入的 store 狀態算出這一頁的 head 資訊（appView.js 用）
 // opts.routeNotFound：appView 判斷這個網址落到 <Route path="*">（沒定義的路徑）
+// GSC「重複網頁」（小薇 12/28 R-mira-1228-05）：同一頁有好幾個網址都回 200
+// - /home 跟 / 是同一頁 → 一律 301 到 /
+// - 路由是大小寫不分的（/W/…、/C/…、/HOME 都進得去），canonical 又照抄網址 → 大寫的路由字 301 到小寫
+//   只改「路由字」（w、c、cal、cprop…），不動活動代碼：/w/d5eG9tdj 的代碼分大小寫（/w/D5EG9TDJ 是另一則／404）
+// 不放 'home'：/home、/HOME 上面那行已轉 /；/HOME/foo 這種無效路徑直接 404，不先轉一次 /home/foo（小雙 12/28 建議 2）
+const ROUTE_HEADS = ['search', 'nearby', 'login', 'logout', 'signup', 'w', 'post', 'manage', 'password', 'c', 'twb', 'sync']
+const W_WORDS = ['today', 'cal', 'cprop']
+const POST_WORDS = ['edit', 'ring']
+const FIXED_PAIRS = { twb: 'login', sync: 'token' }
+export function normalizedPath (pathname) {
+  if (typeof pathname !== 'string' || pathname.charAt(0) !== '/') return null
+  if (/^\/home\/?$/i.test(pathname)) return '/'
+  const segs = pathname.split('/')
+  const head = (segs[1] || '').toLowerCase()
+  if (ROUTE_HEADS.indexOf(head) < 0) return null
+  segs[1] = head
+  if (head === 'w' && segs[2] && W_WORDS.indexOf(segs[2].toLowerCase()) >= 0) segs[2] = segs[2].toLowerCase()
+  if (head === 'post' && segs[3] && POST_WORDS.indexOf(segs[3].toLowerCase()) >= 0) segs[3] = segs[3].toLowerCase()
+  if (FIXED_PAIRS[head] && segs[2] && segs[2].toLowerCase() === FIXED_PAIRS[head]) segs[2] = segs[2].toLowerCase()
+  const out = segs.join('/')
+  return out === pathname ? null : out
+}
+
+// 功能頁（登入、註冊、登出、搜尋結果…）不收錄：noindex、不出 canonical；仍回 200 給人用
+const NOINDEX_PATHS = /^\/(login|signup|logout|search|manage|password|post|twb\/login|sync\/token)(\/|$)/
+
 export function pageSeo (pathname, state, opts) {
   const out = {
     canonical: canonicalUrl(pathname),
@@ -427,12 +453,37 @@ export function pageSeo (pathname, state, opts) {
   out.ogDescription = SITE_DESCRIPTION
   // 首頁（含 /home/ 帶尾斜線，React Router 一樣會配到 HomeHandler）og:image 由 Helmet 出（小雙 12/25 審 ff264e3 第 3 點）
   out.ogImage = /^\/(?:home\/?)?$/.test(pathname || '') ? null : SITE_BASE + '/images/oursevents@2x.png'
+  if (NOINDEX_PATHS.test(pathname || '')) {
+    out.canonical = null
+    out.robots = 'noindex'
+    return out
+  }
   const detail = state && state.post && state.post.detail
   const detailStatus = state && state.post && state.post.detailStatus
   const m = /^\/w\/([^/]+)\/?$/.exec(pathname || '')
-  const c = /^\/w\/cprop\/(\d+)\/?$/.exec(pathname || '')
-  if (c && propName(c[1]) && Number(c[1]) > 0) {
-    out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
+  // 分類頁只有 1～10：/w/cprop/11、/w/cprop/0、/w/cprop/abc 原本 200 空頁（軟 404）→ 404＋noindex
+  const c = /^\/w\/cprop\/([^/]+)\/?$/.exec(pathname || '')
+  if (c) {
+    // 不收前導零：/w/cprop/01 跟 /w/cprop/1 是同一頁，canonical 會不一致 → 直接 404（小雙 12/28 建議 3）
+    if (/^[1-9]\d*$/.test(c[1]) && propName(c[1])) {
+      out.breadcrumbLd = jsonLdString(breadcrumbJsonLd([['首頁', '/'], ['分類', '/w/cprop'], [propName(c[1]), '/w/cprop/' + Number(c[1])]]))
+      return out
+    }
+    out.canonical = null
+    out.robots = 'noindex'
+    out.status = 404
+    return out
+  }
+  // 機構頁 /c/:cid：API 讀完、這個機構一則公開活動都沒有（含不是數字的 cid）→ 404＋noindex
+  // 只看「讀完而且是這個 cid」的結果；讀取失敗（errors）照舊，不因一時故障判 404
+  // API 正常回空一定帶 oginfo: { cid }：要求 oginfo.cid 對得上，錯誤訊息是空字串時（errors 判不出來）也不會誤判 404（小雙 12/28 建議 1）
+  const o = /^\/c\/([^/]+)\/?$/.exec(pathname || '')
+  const og = state && state.og
+  if (o && og && String(og.cid) === o[1] && og.isFetching === false && Array.isArray(og.data) && og.data.length === 0 &&
+      og.oginfo && String(og.oginfo.cid) === o[1] && !og.oginfo.ocname && !(og.errors && Object.keys(og.errors).length)) {
+    out.canonical = null
+    out.robots = 'noindex'
+    out.status = 404
     return out
   }
   // 只在活動頁、而且 store 裡的活動就是網址這一則時用（/w/cal 等固定頁、找不到的活動照全站預設）

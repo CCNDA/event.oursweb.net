@@ -204,7 +204,7 @@ export default class Header extends Component {
         </div>
         <div className="computer only row">
           <div className="left menu">
-            <Link to="/home" className="item">
+            <Link to="/" className="item">
               <Translate content="header.home" onClick={this.closeMenu} />
             </Link>
             <Link to="/nearby" className="item">
@@ -230,7 +230,7 @@ export default class Header extends Component {
         <div className="tablet mobile only row">
           <div className="left menu">
             <Sidebar isOpen={this.state.isOpen} isMenuOpen={this.isMenuOpen}>
-              <Link to="/home" className="link item">
+              <Link to="/" className="link item">
                 <Translate content="header.home" onClick={this.closeMenu} />
               </Link>
               <Link to="/w/cal" className="link item" onClick={this.closeMenu}>
