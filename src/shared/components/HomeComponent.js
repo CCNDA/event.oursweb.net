@@ -1,7 +1,7 @@
 import React, { Component, PropTypes } from 'react'
 import { Link } from 'react-router'
 import { isEmpty, at } from 'lodash'
-import { toShortDate } from 'shared/utils/date-utils'
+import { toShortDateWithYear } from 'shared/utils/date-utils'
 import { PostPropArray } from 'shared/utils/forms'
 import { originLocaleName } from 'shared/utils/locale-utils'
 import { tongwenAutoStr } from 'shared/utils/tongwen'
@@ -38,8 +38,8 @@ export default class HomeComponent extends Component {
     const { defaultLocale } = this.props
 
     const eventDate = (post.startDate === post.endDate)
-    ? toShortDate(post.endDate)
-    : toShortDate(post.startDate) + ' - ' + toShortDate(post.endDate)
+    ? toShortDateWithYear(post.endDate)
+    : toShortDateWithYear(post.startDate) + ' - ' + toShortDateWithYear(post.endDate)
 
     return (
       <div key={post.id} className="ui orange icon message">
