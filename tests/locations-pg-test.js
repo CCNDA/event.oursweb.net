@@ -104,13 +104,9 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
       expect(step(r.out, 'after')).to.deep.equal([7, 0, 0, 1, 1])
       expect(check()).to.equal('0|0|0|0|0|0|0')
     })
-    it('還原：跑了三次以後還原，每一列（含編號、時間、SRID）都跟一開始一樣', function () {
+    it('還原：中間沒有人動活動，跑三次以後還原，每一列（含編號、時間、SRID）都跟一開始一樣', function () {
       const a = snap()
-      file(APPLY, true)
-      q('UPDATE posts SET lat = 26 WHERE id IN (1, 3); INSERT INTO posts (id, lat, lng) VALUES (50, 24, 120.5)')
-      file(APPLY, true)
-      q('UPDATE posts SET deleted_at = now() WHERE id = 5')
-      file(APPLY, true)
+      for (let i = 0; i < 3; i++) expect(file(APPLY, true).code).to.equal(0)
       const mid = snap()
       expect(file(UNDO, false).code).to.equal(0)
       expect(snap()).to.equal(mid)
@@ -119,6 +115,75 @@ const GOOD = '1,121.1,25.1,4326;2,121.2,25.2,4326;3,121.3,25.3,4326;4,121.4,25.4
       expect(snap()).to.equal(a)
       expect(q("SELECT to_regclass('locations_sync_bak_20270102') IS NULL AND to_regclass('locations_post_id_key') IS NULL")).to.equal('t') // 索引、備份表都收掉
       expect(file(UNDO, true).code).to.not.equal(0) // 還原過了，再跑要停
+    })
+    it('還原：三次中間會員動過的活動維持現在的樣子，沒動過的退回一開始', function () {
+      const a = snap()
+      file(APPLY, true)
+      q('UPDATE posts SET lat = 26 WHERE id IN (1, 3); INSERT INTO posts (id, lat, lng) VALUES (50, 24, 120.5)')
+      file(APPLY, true)
+      q('UPDATE posts SET deleted_at = now() WHERE id = 5')
+      file(APPLY, true)
+      const of = (x, ids) => x.split(';').filter((l) => ids.indexOf(+l.split(',')[1]) > -1).join(';')
+      const mid = snap()
+      const r = file(UNDO, true)
+      expect(r.code, r.out).to.equal(0)
+      expect(of(snap(), [1, 3, 5, 50])).to.equal(of(mid, [1, 3, 5, 50])) // 動過的、後來新增的：跟還原前一樣；5 已刪、不會回來
+      expect(of(snap(), [2, 4, 6, 7, 8])).to.equal(of(a, [2, 4, 6, 7, 8]))
+    })
+    // 3 是改位置（U）、5 是補上去的（I）。位置一樣，但會員後來存過，不可以退
+    ;[['改標題', ["title = 'x', updated_at = now()"], true],
+      ['改走又改回', ['lat = lat + 1, updated_at = now()', 'lat = lat - 1, updated_at = now()'], true],
+      ['改標題，但那時還是舊版程式、不會同步地點', ["title = 'x', updated_at = now()"], false],
+      ['改標題以後又補過一次資料', ["title = 'x', updated_at = now()"], true, true],
+      ['存檔在補資料之前、同步排在之後', [''], true]
+    ].forEach(([name, sets, sync, again]) => it('還原：會員' + name + ' → 地點留著、一個字都沒變', function *() {
+      file(APPLY, true)
+      for (const set of sets) {
+        if (set) q('UPDATE posts SET ' + set + ' WHERE id IN (3, 5)')
+        if (sync) for (const id of [3, 5]) expect(yield Loc.syncPost(id)).to.equal('saved')
+      }
+      if (again) file(APPLY, true)
+      const keep = () => q("SELECT string_agg(l::text, ';' ORDER BY id) FROM locations l WHERE post_id IN (3, 5)")
+      const a = keep()
+      const r = file(UNDO, true)
+      expect(r.code, r.out).to.equal(0)
+      expect(keep()).to.equal(a)
+      expect(rows()).to.contain('3,121.3,25.3,4326').and.to.contain('5,121.5,25.5,4326')
+      expect(rows()).to.not.contain('6,121.6') // 沒人動過的照樣收掉
+    }))
+    it('還原：補資料跑到一半，會員刪掉活動 → 不放回去', function *() {
+      file(APPLY, true)
+      q('TRUNCATE locations_sync_bak_20270102') // 備份表要先在，才停得住；清空就還是「第一次」
+      q("INSERT INTO locations (post_id, geometry, created_at, updated_at) VALUES (9, ST_MakePoint(121.9,25.9), '2024-01-01', '2024-01-02')") // 9 沒有地點，這一列是多的
+      const t = yield pg.transaction()
+      yield pg.query('LOCK TABLE locations_sync_bak_20270102 IN SHARE MODE', { transaction: t }) // 讀完活動、要寫備份時停住
+      const child = spawn('psql', ['-X', '-q', '-w', '-v', 'apply=1', '-d', DB, '-f', path.join(SQL, APPLY)])
+      const ended = new Promise((resolve) => child.on('close', resolve))
+      yield sleep(1000)
+      expect(q("SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'locations_sync_bak_20270102'::regclass")).to.equal('1') // 真的停在那裡
+      q('UPDATE posts SET deleted_at = now(), updated_at = now() WHERE id = 9')
+      const p = co(Loc.syncPost(9))
+      yield sleep(300)
+      yield t.commit()
+      expect(yield ended).to.equal(0)
+      expect(yield p).to.equal('removed')
+      const r = file(UNDO, true)
+      expect(r.code, r.out).to.equal(0)
+      expect(q('SELECT count(*) FROM locations WHERE post_id = 9')).to.equal('0')
+    })
+    it('還原跑的時候，會員存活動要等它做完（不會判斷完才被刪）', function *() {
+      file(APPLY, true)
+      const t = yield pg.transaction()
+      yield pg.query('LOCK TABLE locations IN ROW EXCLUSIVE MODE', { transaction: t }) // 讓還原停在等 locations
+      const child = spawn('psql', ['-X', '-q', '-w', '-v', 'apply=1', '-d', DB, '-f', path.join(SQL, UNDO)])
+      const ended = new Promise((resolve) => child.on('close', resolve))
+      yield sleep(1000)
+      const w = psql(['-v', 'ON_ERROR_STOP=1', '-c', 'BEGIN; LOCK TABLE posts IN ROW EXCLUSIVE MODE NOWAIT; ROLLBACK'])
+      const rd = psql(['-c', 'SELECT count(*) FROM posts'])
+      yield t.rollback()
+      expect(yield ended).to.equal(0)
+      expect(w.out).to.contain('could not obtain lock')
+      expect(rd.out.trim()).to.equal('12')
     })
     it('還原：套用以後會員自己改過的位置留著，不退回舊的', function *() {
       file(APPLY, true)

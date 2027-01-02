@@ -15,7 +15,8 @@
 --   D 活動已刪除或沒有有效座標，locations 還留著 → 刪掉
 --   U 座標是空的、跟活動不一樣、或 SRID 不是 4326 → 改成活動現在的座標（只動 geometry，不動時間）
 --   I 活動有有效座標但沒有有效的列 → 補一列
---   改到的每一列，改前的整列都先記在 locations_sync_bak_20270102；D 另外記當時的活動狀態，還原時才分得出會員後來有沒有動過。
+--   改到的每一列，改前的整列都先記在 locations_sync_bak_20270102；也記當時的活動狀態和寫好後的更新時間，還原時才分得出會員後來有沒有動過。
+--   活動表只讀一次（_posts），後面的判斷和備份都用這一份：跑到一半會員改了活動，記下來的是改之前的樣子，還原時就看得出他動過。
 --   最後加部分唯一索引 locations_post_id_key（WHERE deleted_at IS NULL）：一個活動只能有一個有效的列。
 -- 鎖：擋住別人寫 locations，不擋讀。等鎖最多 5 秒，拿不到就整筆回滾，改時段重跑。
 
@@ -58,6 +59,7 @@ CREATE TABLE IF NOT EXISTS locations_sync_bak_20270102 (
   old_created_at timestamptz,
   old_updated_at timestamptz,
   new_geometry geometry(Point),
+  new_updated_at timestamptz,
   post_deleted_at timestamptz,
   post_lat double precision,
   post_lng double precision,
@@ -67,10 +69,14 @@ CREATE TABLE IF NOT EXISTS locations_sync_bak_20270102 (
 CREATE TEMP TABLE _run ON COMMIT DROP AS
 SELECT coalesce(max(run), 0) + 1 AS run FROM locations_sync_bak_20270102;
 
+-- 活動表這一刻的樣子。後面一律用這份，不再讀 posts（再讀一次可能讀到會員剛改的）
+CREATE TEMP TABLE _posts ON COMMIT DROP AS SELECT id, deleted_at, lat, lng, updated_at FROM posts;
+ALTER TABLE _posts ADD PRIMARY KEY (id);
+
 -- 照活動表，每個活動應該在哪裡
 CREATE TEMP TABLE _want ON COMMIT DROP AS
 SELECT p.id AS post_id, ST_SetSRID(ST_MakePoint(p.lng, p.lat), 4326)::geometry(Point) AS geometry
-  FROM posts p
+  FROM _posts p
  WHERE p.deleted_at IS NULL
    AND p.lat IS NOT NULL AND p.lng IS NOT NULL
    AND p.lat BETWEEN -90 AND 90 AND p.lng BETWEEN -180 AND 180
@@ -88,15 +94,16 @@ SELECT 'before' AS step, (SELECT run FROM _run) AS run,
 INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, old_geometry, old_created_at, old_updated_at,
                                           post_deleted_at, post_lat, post_lng, post_updated_at)
 SELECT r.run, 'D', l.id, l.post_id, l.geometry, l.created_at, l.updated_at, p.deleted_at, p.lat, p.lng, p.updated_at
-  FROM locations l CROSS JOIN _run r LEFT JOIN posts p ON p.id = l.post_id
+  FROM locations l CROSS JOIN _run r LEFT JOIN _posts p ON p.id = l.post_id
  WHERE l.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM _want w WHERE w.post_id = l.post_id);
 DELETE FROM locations l USING locations_sync_bak_20270102 b, _run r
  WHERE b.run = r.run AND b.action = 'D' AND l.id = b.id;
 
 -- U
-INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, old_geometry, old_created_at, old_updated_at, new_geometry)
-SELECT r.run, 'U', l.id, l.post_id, l.geometry, l.created_at, l.updated_at, w.geometry
-  FROM locations l JOIN _want w ON w.post_id = l.post_id CROSS JOIN _run r
+INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, old_geometry, old_created_at, old_updated_at, new_geometry, new_updated_at,
+                                          post_deleted_at, post_lat, post_lng, post_updated_at)
+SELECT r.run, 'U', l.id, l.post_id, l.geometry, l.created_at, l.updated_at, w.geometry, l.updated_at, p.deleted_at, p.lat, p.lng, p.updated_at
+  FROM locations l JOIN _want w ON w.post_id = l.post_id JOIN _posts p ON p.id = l.post_id CROSS JOIN _run r
  WHERE l.deleted_at IS NULL AND ST_AsEWKB(l.geometry) IS DISTINCT FROM ST_AsEWKB(w.geometry);
 UPDATE locations l SET geometry = b.new_geometry
   FROM locations_sync_bak_20270102 b, _run r
@@ -108,9 +115,11 @@ WITH ins AS (
   SELECT w.post_id, w.geometry, now(), now() FROM _want w
    WHERE NOT EXISTS (SELECT 1 FROM locations l WHERE l.post_id = w.post_id AND l.deleted_at IS NULL)
    ORDER BY w.post_id
-  RETURNING id, post_id, geometry)
-INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, new_geometry)
-SELECT r.run, 'I', ins.id, ins.post_id, ins.geometry FROM ins CROSS JOIN _run r;
+  RETURNING id, post_id, geometry, updated_at)
+INSERT INTO locations_sync_bak_20270102 (run, action, id, post_id, new_geometry, new_updated_at,
+                                          post_deleted_at, post_lat, post_lng, post_updated_at)
+SELECT r.run, 'I', ins.id, ins.post_id, ins.geometry, ins.updated_at, p.deleted_at, p.lat, p.lng, p.updated_at
+  FROM ins JOIN _posts p ON p.id = ins.post_id CROSS JOIN _run r;
 
 CREATE UNIQUE INDEX IF NOT EXISTS locations_post_id_key ON locations (post_id) WHERE deleted_at IS NULL;
 
